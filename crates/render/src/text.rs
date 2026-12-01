@@ -1217,6 +1217,7 @@ mod tests {
         assert_eq!(layout(v).plain_text(), "\u{D55C}\u{AE00}\u{BB38}\u{C7A5}", "no space is inferred inside tight CJK");
     }
 
+    #[test]
     fn fake_bold_duplicates_are_removed() {
         let mut v = Vec::new();
         for (i, c) in "Bold".chars().enumerate() {
