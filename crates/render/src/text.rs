@@ -658,6 +658,13 @@ fn is_cjk(c: char) -> bool {
     matches!(c as u32, 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x20000..=0x3134F | 0x1100..=0x11FF)
 }
 
+/// Halfwidth Hangul jamo (U+FFA0–U+FFDC), a compatibility block that `is_cjk` covers. Korean is
+/// written with word spaces, unlike Chinese and Japanese, so these must not take the spread-CJK
+/// no-space rule — they keep the gaps the producer drew. Still CJK for line breaking.
+fn is_halfwidth_hangul(c: char) -> bool {
+    matches!(c as u32, 0xFFA0..=0xFFDC)
+}
+
 struct Seg {
     idx: Vec<usize>,
     bbox: [f32; 4],
@@ -900,7 +907,11 @@ fn arrange(glyphs: &[TextGlyph]) -> (Vec<usize>, Vec<u32>, Vec<bool>) {
                 let (p, c) = (s.idx[w - 1], s.idx[w]);
                 let gap = glyphs[c].rect[0] - glyphs[p].rect[2];
                 let (pt, ct) = (&glyphs[p].text, &glyphs[c].text);
-                let cjk = pt.chars().any(is_cjk) && ct.chars().any(is_cjk) && gap < s.h * 0.5;
+                // Spread CJK (Chinese, Japanese) has no word spaces, so a small gap between CJK
+                // glyphs is letter spacing, not a space. Korean does use them, so halfwidth
+                // Hangul jamo is excluded here even though `is_cjk` counts it for line breaking.
+                let hangul = pt.chars().any(is_halfwidth_hangul) || ct.chars().any(is_halfwidth_hangul);
+                let cjk = !hangul && pt.chars().any(is_cjk) && ct.chars().any(is_cjk) && gap < s.h * 0.5;
                 let tight_cluster = (pt.chars().any(is_complex) || ct.chars().any(is_complex)) && gap < s.h * 0.6;
                 if gap > threshold && !cjk && !tight_cluster && !pt.trim().is_empty() && !ct.trim().is_empty() {
                     // Mark the space before glyph `c` wherever it ended up after RTL reversal.
@@ -1172,6 +1183,38 @@ mod tests {
             let x0 = x + i as f32 * advance;
             v.push(g(&c.to_string(), x0, y, x0 + 6.0));
         }
+    }
+
+    /// Korean written in halfwidth jamo (U+FFA0–U+FFDC) is Korean, not Chinese: it keeps the word
+    /// gaps its producer drew. `is_cjk` covers the whole halfwidth-forms block, so these glyphs
+    /// took the spread-Chinese no-space rule and the text came out run together.
+    #[test]
+    fn halfwidth_hangul_jamo_keeps_its_word_gaps() {
+        let mut v = Vec::new();
+        // Two syllables, a word gap, then two more. Each box is 6 units wide and 10 tall, so the
+        // 18-unit gap between the boxes is far past the word-gap threshold: only the CJK rule can
+        // be suppressing it.
+        word(&mut v, "\u{FFA1}\u{FFA2}", 10.0, 10.0, 6.0);
+        word(&mut v, "\u{FFA3}\u{FFA4}", 40.0, 10.0, 6.0);
+        assert_eq!(layout(v).plain_text(), "\u{FFA1}\u{FFA2} \u{FFA3}\u{FFA4}");
+    }
+
+    /// A tight gap between full-width Korean syllables is still letter spacing, not a space: the
+    /// fix above must not have been to stop treating Korean as CJK in the no-space rule, only to
+    /// stop applying that rule to the halfwidth compatibility block. The boxes here are 10 wide and
+    /// 3 apart, which the spread-CJK rule suppresses.
+    #[test]
+    fn fullwidth_hangul_syllables_drop_a_tight_gap() {
+        let mut v = Vec::new();
+        for (i, c) in "\u{D55C}\u{AE00}".chars().enumerate() {
+            let x = 10.0 + i as f32 * 13.0;
+            v.push(g(&c.to_string(), x, 10.0, x + 10.0));
+        }
+        for (i, c) in "\u{BB38}\u{C7A5}".chars().enumerate() {
+            let x = 36.0 + i as f32 * 13.0;
+            v.push(g(&c.to_string(), x, 10.0, x + 10.0));
+        }
+        assert_eq!(layout(v).plain_text(), "\u{D55C}\u{AE00}\u{BB38}\u{C7A5}", "no space is inferred inside tight CJK");
     }
 
     #[test]

@@ -729,3 +729,32 @@ first hiding the second), and two advisories filed after the base — RUSTSEC-20
 in 2.5.9) and RUSTSEC-2026-0543 (`chrono`, unmaintained). Neither lockfile is edited by hand without a
 toolchain to compute a checksum.
 "
+B055,component,basic,P0,Halfwidth Korean keeps its word gaps (GAP-edit.rtl-cjk-editing),complete,bounded implementation component,GAP-edit.rtl-cjk-editing,"Korean written in halfwidth Hangul jamo (U+FFA0-U+FFDC) keeps the word gaps its producer drew, so
+copied, searched and selected text has its spaces. Full-width precomposed syllables (U+AC00-U+D7AF)
+still take the no-space rule on a tight gap, and halfwidth jamo is still CJK for line breaking.
+No other script changes.
+","The first version of the full-width counterpart test proved nothing. It used the `word()` helper,
+which gives every glyph a hardcoded 6-unit box whatever advance it is passed, so the ""tight"" gap came
+out at 30 units -- outside `gap < h * 0.5` entirely. It now builds 10-unit boxes 3 apart, inside the
+rule, and asserts the space is still suppressed. That test is what keeps this component's fix from
+being ""stop treating Korean as CJK at all"", which the halfwidth test alone would have accepted.
+
+The insert displaced the `#[test]` attribute of `fake_bold_duplicates_are_removed` (it read as a
+duplicate of the attribute now above the new test), leaving that function dead code; clippy's
+`dead_code` gate caught it on both runners. Both attributes are back, one per test.
+
+The audit job also failed on RUSTSEC-2026-0620 (`curve25519-dalek` 5.0.0, an AVX-512 backend bug,
+patched in 5.1.0), filed after the base commit. That backend must be asked for explicitly --
+`--cfg curve25519_dalek_backend=""avx512""`, `-C target-cpu=native` on an AVX-512 target, or the
+nightly `unstable_avx512` cfg -- and this tree sets none of them, so builds take the serial/fiat path
+the advisory calls unaffected. Recorded in `deny.toml` with that reasoning rather than hand-bumped,
+as with `url` and `rustix` before it: no checksum without network.
+
+One Ubuntu round failed only `view_history_select_all_and_find_options` at
+`crates/ui-egui/tests/viewer.rs:123`, the 180-second deadline on the background find worker (that
+binary took 181.40 s). It searches Latin document text, which this change cannot reach, and the same
+commit passed Windows and the audit job. Retriggered with an empty commit, as was done for 8d3256e.
+
+FreeBSD and Windows ARM64 did not run: both workflows gate on manifest and lockfile paths, and this
+component touches neither. That is the gate working, not a skip of a required job.
+"
