@@ -10,11 +10,11 @@ Scope: **222 recommendations + 384 existing gaps + 23 scope reviews**, plus boun
 
 P0 is a safety priority, not a universal scheduling stage. Gates for a new collaboration service stay attached to that advanced service; native mobile work is future. Never launch such a surface before its safety gates pass.
 
-**Active component:** B054 · **Active stage:** basic
+**Active component:** B055 · **Active stage:** basic
 
-## Basic (385 records)
+## Basic (386 records)
 
-complete: 57, in_progress: 7, pending: 321
+complete: 58, in_progress: 7, pending: 321
 
 | ID | TODO | Priority | Status | Related tasks |
 |---|---|---|---|---|
@@ -72,6 +72,7 @@ complete: 57, in_progress: 7, pending: 321
 | B052 | [x] Every automation tool names the command it serves (GAP-misc.cli-completeness) | P0 | complete | GAP-misc.cli-completeness |
 | B053 | [x] Flattening keeps a comment it cannot draw (REC-C01) | P0 | complete | REC-C01 |
 | B054 | [x] Export a JPEG that a filter wraps (GAP-core.image-filters) | P0 | complete | GAP-core.image-filters |
+| B055 | [x] Halfwidth Korean keeps its word gaps (GAP-edit.rtl-cjk-editing) | P0 | complete | GAP-edit.rtl-cjk-editing |
 | GAP-a11y.app-screen-reader | [ ] Screen-reader support for the app (AccessKit) | P0 | pending | REC-A02 |
 | GAP-a11y.keyboard-only | [ ] Full keyboard operation of the app | P0 | pending | REC-A01 |
 | GAP-comment.appearance-generation | [ ] Generate correct appearances for every markup type | P0 | pending | REC-C01 |
@@ -1854,3 +1855,55 @@ toolchain to compute a checksum.
 - CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/45125320079
 - CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/45125320056
 - CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/45125320062
+
+### B055: Halfwidth Korean keeps its word gaps (GAP-edit.rtl-cjk-editing)
+
+- Status: **complete**; parent(s): GAP-edit.rtl-cjk-editing.
+- Acceptance: Korean written in halfwidth Hangul jamo (U+FFA0-U+FFDC) keeps the word gaps its producer drew, so
+copied, searched and selected text has its spaces. Full-width precomposed syllables (U+AC00-U+D7AF)
+still take the no-space rule on a tight gap, and halfwidth jamo is still CJK for line breaking.
+No other script changes.
+
+- Audit: Reached from the upstream comparison at a3d4c3c3: upstream 9d54d7d3 fixed `is_hangul` missing
+U+FFA0-U+FFDC, and our tree has no `is_hangul` -- the same defect lived in `is_cjk`, whose
+`0xFF00..=0xFFEF` arm covers the whole halfwidth forms block, halfwidth jamo included.
+
+The rule it feeds suppresses a word gap between two CJK glyphs closer than half a line, because
+Chinese and Japanese are written without word spaces and a small gap there is letter spacing. Korean
+does use word spaces. So Korean set in the halfwidth compatibility block lost every space and its
+extracted text came out run together -- silently, and wrong for select, copy and search.
+
+The fix excludes halfwidth jamo from that one rule and leaves the line-breaking use of `is_cjk`
+alone. Ported as behaviour rather than as a patch: the upstream helper names do not exist here.
+
+- Ci: passed
+- Notes: The first version of the full-width counterpart test proved nothing. It used the `word()` helper,
+which gives every glyph a hardcoded 6-unit box whatever advance it is passed, so the "tight" gap came
+out at 30 units -- outside `gap < h * 0.5` entirely. It now builds 10-unit boxes 3 apart, inside the
+rule, and asserts the space is still suppressed. That test is what keeps this component's fix from
+being "stop treating Korean as CJK at all", which the halfwidth test alone would have accepted.
+
+The insert displaced the `#[test]` attribute of `fake_bold_duplicates_are_removed` (it read as a
+duplicate of the attribute now above the new test), leaving that function dead code; clippy's
+`dead_code` gate caught it on both runners. Both attributes are back, one per test.
+
+The audit job also failed on RUSTSEC-2026-0620 (`curve25519-dalek` 5.0.0, an AVX-512 backend bug,
+patched in 5.1.0), filed after the base commit. That backend must be asked for explicitly --
+`--cfg curve25519_dalek_backend="avx512"`, `-C target-cpu=native` on an AVX-512 target, or the
+nightly `unstable_avx512` cfg -- and this tree sets none of them, so builds take the serial/fiat path
+the advisory calls unaffected. Recorded in `deny.toml` with that reasoning rather than hand-bumped,
+as with `url` and `rustix` before it: no checksum without network.
+
+One Ubuntu round failed only `view_history_select_all_and_find_options` at
+`crates/ui-egui/tests/viewer.rs:123`, the 180-second deadline on the background find worker (that
+binary took 181.40 s). It searches Latin document text, which this change cannot reach, and the same
+commit passed Windows and the audit job. Retriggered with an empty commit, as was done for 8d3256e.
+
+FreeBSD and Windows ARM64 did not run: both workflows gate on manifest and lockfile paths, and this
+component touches neither. That is the gate working, not a skip of a required job.
+
+- Local evidence: crates/render/src/text.rs::halfwidth_hangul_jamo_keeps_its_word_gaps: two halfwidth jamo words 18 units apart keep the space.
+- Local evidence: crates/render/src/text.rs::fullwidth_hangul_syllables_drop_a_tight_gap: precomposed syllables 3 units apart still take no space, so the fix is scoped to the compatibility block.
+- Local evidence: crates/render/src/text.rs::fake_bold_duplicates_are_removed: runs again after the attribute the insert displaced was restored.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/46589009081
