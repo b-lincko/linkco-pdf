@@ -770,8 +770,11 @@ Two tests: the sanitize path (count 4, all thumbs gone, neither marker in a full
 `/Thumb` that is a collection field rather than a picture, which must survive. The second also pins
 the ""nothing to remove"" contract: `remove_hidden` returns `NothingToApply` rather than an empty Ok.
 
-Not verified: this container has no Rust toolchain, so the crate tests have not run here and no CI
-run exists yet. Recorded as implemented, not verified, until a green run says otherwise.
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558: the test job passes on Ubuntu with craft-fonts and on Windows, as do
+Clippy, rustfmt and the wasm32 check, so the tests above ran and passed. The run as a whole is red
+because `Audit dependencies` fails on RUSTSEC-2026-0649 and -0650 (serde_json 1.0.151, published
+after main's last green run); this branch changes no dependency. Recorded as implemented, not
+complete, until an audit-clean run exists.
 "
 B057,component,basic,P0,A comment without text is saved without /Contents (REC-C01),implemented,bounded implementation component,REC-C01,"A new comment with no text has no `/Contents` key, and clearing a comment's text removes the key
 rather than writing an empty string, so macOS Preview does not mark a highlight as holding a note.
@@ -782,7 +785,8 @@ helper `text()` already returns """" for it, which is why nothing else had to mo
 The new test covers both directions (created without text, and cleared after) and asserts the
 summary agrees, so a reader that lists comments sees the same thing as the file.
 
-Not verified: no Rust toolchain here and no CI run yet.
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558: the test job passes on Ubuntu with craft-fonts and on Windows (the one red
+job is the dependency audit, which B056's note explains).
 "
 B058,component,basic,P0,Drop bookmarks left pointing nowhere by a page delete (REC-P05),implemented,bounded implementation component,REC-P05,"Deleting pages takes the bookmarks that only led to them out of the outline, instead of leaving
 headings that point nowhere. A bookmark with surviving children stays as the heading for them, and
@@ -795,8 +799,9 @@ empty and the catalog's `/Outlines` went with it. That is the fix, not a test be
 The cascade is linear: each item counts its remaining children and a removal notifies its one
 parent, so no walk is repeated per removal.
 
-Not verified: no Rust toolchain here and no CI run yet. The cascade and the ""never had a
-destination"" case are the two places I would look first if CI disagrees.
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558: the test job passes on Ubuntu with craft-fonts and on Windows. That run
+also caught two defects here: the tests built their headings with `add_bookmark`, which always
+writes a destination, and an emptied outline root was left in the catalog. Both are fixed.
 "
 B059,component,basic,P0,Draw added Greek and Cyrillic text (REC-E03),implemented,bounded implementation component,REC-E03; GAP-edit.rtl-cjk-editing,"Added text in Greek or Cyrillic is drawn with the faces bundled with the app instead of being
 refused, and copies and searches back to the characters that were typed through `/ToUnicode`. A
@@ -822,6 +827,9 @@ warning and its 15 translations now name the character and say it cannot be adde
 item. For a paragraph of Greek or Cyrillic that is not a real constraint; for a page of CJK it
 eventually would be, and that is a font-subsystem question, not this component's.
 
-Not verified: no Rust toolchain here and no CI run yet. The tests skip themselves without
-craft-fonts, so CI without `CRAFT_FONTS_DIR` will show them as passing without exercising the path.
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558 on Ubuntu with craft-fonts, which is the run that counts: without
+`CRAFT_FONTS_DIR` these tests skip themselves, so a green Windows run does not exercise the drawing
+path on its own. That run caught four defects here: a CR exempted from the undrawable check, a wrong
+assertion about the Type 3 run, a font-map lookup on the wrong object, and a font name parsed from
+the colour operator's line.
 "
