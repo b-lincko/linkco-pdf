@@ -863,4 +863,15 @@ the Format-text panel: the panel receives only the item's style, and the app hol
 rather than a parsed document, so listing fonts per frame needs a cache this change does not add.
 The capability is reachable from the API and from tests; the picker is not, and the scope document
 says a user-facing component needs one. That is recorded rather than glossed over.
+
+CI: ubuntu and windows tests pass, the wasm32 check passes, and rustfmt is clean. The dependency
+audit is red on RUSTSEC-2026-0649 and RUSTSEC-2026-0650, both in `serde_json 1.0.151`, which the
+workspace pins as `""1""`: they were published after main was last green, so they are not caused by
+this change, and they cannot be cleared from here -- the registry hosts are unreachable in this
+environment and there is no Rust toolchain to resolve a bump. They need a `cargo update` where
+the network is available. The two test failures this job first reported were real and are fixed:
+the fixture wrote its `/W` array with a leading `0`, which the parser read as the start of a
+two-integer range and skipped, so the widths for the low codes were lost and the refusal named
+the wrong character; and one assertion assumed the bundled faces were absent, which is only true
+of a build without the `craft-fonts` feature.
 "

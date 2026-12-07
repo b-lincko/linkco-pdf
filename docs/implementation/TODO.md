@@ -2112,7 +2112,7 @@ The path was chosen by the scope document rather than assumed: path 1 (the bundl
 the existing Type 3 writer) is B059, path 2 (writing composite fonts from a user's file) is a font
 subsystem this tree has nothing of, and is still unscoped.
 
-- Ci: not run
+- Ci: partial
 - Notes: Three things this had to get right:
 
 - The wrap and the alignment use the named font's advances, not Helvetica's. A document font is the
@@ -2129,8 +2129,21 @@ rather than a parsed document, so listing fonts per frame needs a cache this cha
 The capability is reachable from the API and from tests; the picker is not, and the scope document
 says a user-facing component needs one. That is recorded rather than glossed over.
 
+CI: ubuntu and windows tests pass, the wasm32 check passes, and rustfmt is clean. The dependency
+audit is red on RUSTSEC-2026-0649 and RUSTSEC-2026-0650, both in `serde_json 1.0.151`, which the
+workspace pins as `"1"`: they were published after main was last green, so they are not caused by
+this change, and they cannot be cleared from here -- the registry hosts are unreachable in this
+environment and there is no Rust toolchain to resolve a bump. They need a `cargo update` where
+the network is available. The two test failures this job first reported were real and are fixed:
+the fixture wrote its `/W` array with a leading `0`, which the parser read as the start of a
+two-integer range and skipped, so the widths for the low codes were lost and the refusal named
+the wrong character; and one assertion assumed the bundled faces were absent, which is only true
+of a build without the `craft-fonts` feature.
+
 - Local evidence: crates/edit/src/tests.rs::added_text_can_be_drawn_in_a_font_the_page_already_has: Greek text with no standard-face glyphs is drawn in the page's Type 0 font, as two-byte hex, the name survives /PCAdded, and the page gains no font resource.
 - Local evidence: crates/edit/src/tests.rs::added_text_naming_a_font_the_page_lacks_is_refused: the missing name is in the error.
-- Local evidence: crates/edit/src/tests.rs::a_document_font_that_cannot_encode_a_character_is_refused: U+4E2D is named, not drawn as '?'.
+- Local evidence: crates/edit/src/tests.rs::a_document_font_that_cannot_encode_a_character_is_refused: U+4E2D and the font name are in the error, not drawn as '?'.
+- Local evidence: crates/edit/src/tests.rs::added_text_can_be_drawn_in_a_font_the_page_already_has: a space the font does not map is refused with U+0020 and the font named, and the text is not drawn in the page's font unless it is named.
 - Local evidence: crates/edit/src/tests.rs::page_font_names_lists_what_the_page_already_embeds: F1, then DocFont and F1.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47837341649
