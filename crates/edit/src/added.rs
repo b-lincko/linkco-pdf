@@ -324,12 +324,7 @@ fn a_face_draws(t: &AddedText, c: char) -> bool {
 /// thing that knows how wide its glyphs are. Nothing is added to the page: the caller names a
 /// resource that is already in `/Font`, which is why this path can show a script no standard face
 /// covers without embedding anything.
-fn draw_in_document_font(
-    t: &AddedText,
-    resource: &str,
-    metrics: &pdfcraft_fonts::pdf::Metrics,
-    out: &mut Vec<u8>,
-) -> Result<(), EditError> {
+fn draw_in_document_font(t: &AddedText, resource: &str, metrics: &pdfcraft_fonts::pdf::Metrics, out: &mut Vec<u8>) -> Result<(), EditError> {
     let [cr, cg, cb] = t.color.map(|v| v.clamp(0.0, 1.0));
     let r = text_rect(t);
     out.extend(format!("BT {cr} {cg} {cb} rg /{resource} {} Tf\n", n(t.size)).bytes());

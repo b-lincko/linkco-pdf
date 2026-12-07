@@ -384,8 +384,7 @@ fn add_document_font(doc: &mut Document, page: usize, resource: &str, pairs: &[(
     let mut fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
     fonts.set(resource.as_bytes().to_vec(), Object::Ref(r));
     res.set(b"Font".to_vec(), Object::Dict(fonts));
-    doc.update_dict(pdfcraft_model::pages(doc)[page].obj, |d| d.set(b"Resources".to_vec(), Object::Dict(res)))
-        .unwrap();
+    doc.update_dict(pdfcraft_model::pages(doc)[page].obj, |d| d.set(b"Resources".to_vec(), Object::Dict(res))).unwrap();
 }
 
 /// #4978: an item can be drawn in a font the page already embeds, with hex codes in that font's
@@ -431,6 +430,30 @@ fn added_text_can_be_drawn_in_a_font_the_page_already_has() {
     let fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap();
     let names: Vec<String> = fonts.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect();
     assert_eq!(fonts.len(), 2, "F1 and DocFont, nothing added: {names:?}");
+}
+
+/// Naming a *simple* font the page already has (the fixture's own `/F1`) works too: the codes are
+/// one byte and the metrics come from the font, which is the most common real case -- a page whose
+/// text is already in Helvetica or Times.
+#[test]
+fn added_text_can_name_a_simple_font_the_page_already_has() {
+    let mut doc = fixture();
+    let item = AddedText {
+        rect: [72.0, 600.0, 300.0, 700.0],
+        text: "Hello".into(),
+        size: 12.0,
+        font_resource: Some("F1".into()),
+        ..AddedText::default()
+    };
+    add_content(&mut doc, 0, &Content::Text(item)).expect("the page's own standard face");
+    let doc = reopen(&doc);
+    let item = list_added(&doc).into_iter().find(|a| a.page == 0).unwrap();
+    let Content::Text(t) = &item.content else { panic!("text") };
+    assert_eq!(t.font_resource.as_deref(), Some("F1"));
+    let Object::Stream(s) = &*doc.get(item.obj) else { panic!("a stream") };
+    let data = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
+    // One byte per character, so the hex is eight digits for "Hello".
+    assert!(data.contains("<48656C6C6F> Tj"), "one-byte hex in /F1: {data}");
 }
 
 /// The accessor a caller uses to offer the page's own fonts for an item.
