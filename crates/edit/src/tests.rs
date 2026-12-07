@@ -596,7 +596,12 @@ fn added_to_unicode(doc: &Document, page: usize) -> Vec<(u32, char)> {
     let item = list_added(doc).into_iter().find(|a| a.page == page).expect("the item is on the page");
     let Object::Stream(st) = &*doc.get(item.obj) else { panic!("the item is a stream") };
     let data = String::from_utf8_lossy(&st.decoded().expect("the stream decodes")).into_owned();
-    let name = data.split(" Tf").next().expect("a Tf").rsplit('/').next().expect("a font name").to_string();
+    // The name of the first `Tf` operand: `/Name size Tf`, so it starts at the last `/` before it
+    // and ends at the space before the size. The stream starts with the colour operator, whose
+    // line break would otherwise be taken as part of the name.
+    let before = data.split(" Tf").next().expect("a Tf");
+    let start = before.rfind('/').expect("a font name") + 1;
+    let name = before[start..].split_whitespace().next().expect("a font name").to_string();
     // `draw` hands its fonts back to the caller, which merges them into the page's resources: the
     // item's content stream is drawn as part of the page, so that is where its font lives.
     let page_dict = doc.get(pdfcraft_model::pages(doc)[page].obj);
