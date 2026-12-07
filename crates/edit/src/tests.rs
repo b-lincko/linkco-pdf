@@ -364,8 +364,9 @@ fn add_document_font(doc: &mut Document, page: usize, resource: &str, pairs: &[(
     let mut desc = pdfcraft_cos::Dict::new();
     desc.set(b"Subtype".to_vec(), Object::name("CIDFontType2"));
     desc.set(b"BaseFont".to_vec(), Object::name("QWERTY+Noto"));
-    // One width per code, so the wrap and the alignment have real advances.
-    let mut w = vec![Object::Int(0)];
+    // One width per code, so the wrap and the alignment have real advances. `/W` is a sequence of
+    // `c [w1 w2 …]` runs, so each entry is a code and its width array.
+    let mut w = Vec::new();
     for (code, _) in pairs {
         w.extend([Object::Int(i64::from(*code)), Object::Array(vec![Object::Int(500)])]);
     }
@@ -404,8 +405,20 @@ fn added_text_can_be_drawn_in_a_font_the_page_already_has() {
         font_resource: Some("DocFont".into()),
         ..AddedText::default()
     };
-    // Without a font resource this text is refused; naming one makes it drawable.
-    assert_eq!(first_undrawable(&item), Some('\u{03b1}'), "the standard faces cannot show it");
+    // Naming the font is what makes this drawable. Without it the text never reaches `/DocFont`:
+    // the bundled faces draw Greek when they are built in, and it is refused when they are not.
+    let mut plain = fixture();
+    add_document_font(&mut plain, 0, "DocFont", &[(0x0003, '\u{03b1}'), (0x0010, '\u{03b2}')]);
+    let unnamed = AddedText { font_resource: None, ..item.clone() };
+    match add_content(&mut plain, 0, &Content::Text(unnamed)) {
+        Ok(_) => {
+            let added = list_added(&plain).into_iter().find(|a| a.page == 0).unwrap();
+            let Object::Stream(s) = &*plain.get(added.obj) else { panic!("a stream") };
+            let drawn = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
+            assert!(!drawn.contains("/DocFont"), "the page's font is only used when it is named: {drawn}");
+        }
+        Err(e) => assert!(e.to_string().contains("U+03B1"), "refused when no face draws Greek: {e}"),
+    }
     add_content(&mut doc, 0, &Content::Text(item)).expect("the page's own font draws it");
 
     let doc = reopen(&doc);
