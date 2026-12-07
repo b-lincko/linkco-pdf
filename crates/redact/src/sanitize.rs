@@ -59,7 +59,7 @@ impl Hidden {
             Hidden::HiddenLayers => "Hidden layers",
             Hidden::Bookmarks => "Bookmarks",
             Hidden::LinksActionsScripts => "Links, actions and JavaScripts",
-            Hidden::PrivateData => "Private data of other applications",
+            Hidden::PrivateData => "Private data of other applications and page thumbnails",
         }
     }
 

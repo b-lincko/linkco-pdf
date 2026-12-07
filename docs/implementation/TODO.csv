@@ -758,3 +758,70 @@ commit passed Windows and the audit job. Retriggered with an empty commit, as wa
 FreeBSD and Windows ARM64 did not run: both workflows gate on manifest and lockfile paths, and this
 component touches neither. That is the gate working, not a skip of a required job.
 "
+B056,component,basic,P0,Sanitize removes page thumbnails (REC-S01),implemented,bounded implementation component,REC-S01; REC-S08,"A page's `/Thumb` -- a picture of the page as it was -- goes with the page's other private data
+through both Remove Hidden Information and Sanitize, so a sanitized file no longer shows what had
+been removed from a page. Only a page's own entry is swept: elsewhere `/Thumb` is a name a producer
+chose and is left alone. Purified text: Sanitize's PrivateData category counts and removes it.
+","The category label said ""Private data of other applications"" and now also removes thumbnails, so
+the label says so and its 15 translations were updated with it. Left unchanged it would have been a
+list that under-describes what the button does.
+
+Two tests: the sanitize path (count 4, all thumbs gone, neither marker in a full save) and a
+`/Thumb` that is a collection field rather than a picture, which must survive. The second also pins
+the ""nothing to remove"" contract: `remove_hidden` returns `NothingToApply` rather than an empty Ok.
+
+Not verified: this container has no Rust toolchain, so the crate tests have not run here and no CI
+run exists yet. Recorded as implemented, not verified, until a green run says otherwise.
+"
+B057,component,basic,P0,A comment without text is saved without /Contents (REC-C01),implemented,bounded implementation component,REC-C01,"A new comment with no text has no `/Contents` key, and clearing a comment's text removes the key
+rather than writing an empty string, so macOS Preview does not mark a highlight as holding a note.
+Reading is unchanged: a comment with no key reads back as no text.
+","Reading needed no change: `Summary.contents` is already `None` when the key is absent, and the test
+helper `text()` already returns """" for it, which is why nothing else had to move.
+
+The new test covers both directions (created without text, and cleared after) and asserts the
+summary agrees, so a reader that lists comments sees the same thing as the file.
+
+Not verified: no Rust toolchain here and no CI run yet.
+"
+B058,component,basic,P0,Drop bookmarks left pointing nowhere by a page delete (REC-P05),implemented,bounded implementation component,REC-P05,"Deleting pages takes the bookmarks that only led to them out of the outline, instead of leaving
+headings that point nowhere. A bookmark with surviving children stays as the heading for them, and
+the removal cascades: a heading whose last child goes with the delete goes too. A bookmark that
+never had a destination is not swept by an unrelated delete, and `/Count` is recomputed.
+","`deleted_pages_are_not_kept_by_what_points_at_them` asserted the old behaviour in so many words --
+it checked that the bookmark was still there with no `/Dest` -- so it now asserts the outline is
+empty and the catalog's `/Outlines` went with it. That is the fix, not a test bent to fit.
+
+The cascade is linear: each item counts its remaining children and a removal notifies its one
+parent, so no walk is repeated per removal.
+
+Not verified: no Rust toolchain here and no CI run yet. The cascade and the ""never had a
+destination"" case are the two places I would look first if CI disagrees.
+"
+B059,component,basic,P0,Draw added Greek and Cyrillic text (REC-E03),implemented,bounded implementation component,REC-E03; GAP-edit.rtl-cjk-editing,"Added text in Greek or Cyrillic is drawn with the faces bundled with the app instead of being
+refused, and copies and searches back to the characters that were typed through `/ToUnicode`. A
+mixed line keeps its Latin in the standard font. A character no bundled face covers is still
+refused with its name, never saved as `?`.
+","Three things in this port are mine rather than upstream's, and each is a place the port could have
+been wrong:
+
+1. `draw` copies the item's fonts into the resources *before* calling `type3_font`, which adds to
+   the map it is given. Without handing the page the map again, the font would have been in the
+   content stream and missing from `/Resources`: a page that draws nothing.
+2. Alignment has to measure the run in the face it is drawn with. Measured with the standard font's
+   advances, a centred or right-aligned Greek line sits off its mark -- visible, and not a rounding
+   error.
+3. Setting the whole line in a Gothic fallback face is wrong for a mixed line. Only the run that
+   needs it is substituted, so ""Hello Привет"" keeps its Latin in the font that was asked for.
+
+The UI said ""only Western European characters can be added as text"". That became false, so the
+warning and its 15 translations now name the character and say it cannot be added *yet*, and the
+""Standard fonts; text outside Windows-1252 isn't supported yet"" footer says what the app does now.
+
+`type3_font`'s limits are inherited deliberately: 240 unique characters per item and one font per
+item. For a paragraph of Greek or Cyrillic that is not a real constraint; for a page of CJK it
+eventually would be, and that is a font-subsystem question, not this component's.
+
+Not verified: no Rust toolchain here and no CI run yet. The tests skip themselves without
+craft-fonts, so CI without `CRAFT_FONTS_DIR` will show them as passing without exercising the path.
+"

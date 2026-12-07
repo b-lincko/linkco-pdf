@@ -10,11 +10,11 @@ Scope: **222 recommendations + 384 existing gaps + 23 scope reviews**, plus boun
 
 P0 is a safety priority, not a universal scheduling stage. Gates for a new collaboration service stay attached to that advanced service; native mobile work is future. Never launch such a surface before its safety gates pass.
 
-**Active component:** B055 · **Active stage:** basic
+**Active component:** B059 · **Active stage:** basic
 
-## Basic (386 records)
+## Basic (390 records)
 
-complete: 58, in_progress: 7, pending: 321
+complete: 58, implemented: 4, in_progress: 7, pending: 321
 
 | ID | TODO | Priority | Status | Related tasks |
 |---|---|---|---|---|
@@ -73,6 +73,10 @@ complete: 58, in_progress: 7, pending: 321
 | B053 | [x] Flattening keeps a comment it cannot draw (REC-C01) | P0 | complete | REC-C01 |
 | B054 | [x] Export a JPEG that a filter wraps (GAP-core.image-filters) | P0 | complete | GAP-core.image-filters |
 | B055 | [x] Halfwidth Korean keeps its word gaps (GAP-edit.rtl-cjk-editing) | P0 | complete | GAP-edit.rtl-cjk-editing |
+| B056 | [ ] Sanitize removes page thumbnails (REC-S01) | P0 | implemented | REC-S01; REC-S08 |
+| B057 | [ ] A comment without text is saved without /Contents (REC-C01) | P0 | implemented | REC-C01 |
+| B058 | [ ] Drop bookmarks left pointing nowhere by a page delete (REC-P05) | P0 | implemented | REC-P05 |
+| B059 | [ ] Draw added Greek and Cyrillic text (REC-E03) | P0 | implemented | REC-E03; GAP-edit.rtl-cjk-editing |
 | GAP-a11y.app-screen-reader | [ ] Screen-reader support for the app (AccessKit) | P0 | pending | REC-A02 |
 | GAP-a11y.keyboard-only | [ ] Full keyboard operation of the app | P0 | pending | REC-A01 |
 | GAP-comment.appearance-generation | [ ] Generate correct appearances for every markup type | P0 | pending | REC-C01 |
@@ -1907,3 +1911,158 @@ component touches neither. That is the gate working, not a skip of a required jo
 - Local evidence: crates/render/src/text.rs::fake_bold_duplicates_are_removed: runs again after the attribute the insert displaced was restored.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
 - CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/46589009081
+
+### B056: Sanitize removes page thumbnails (REC-S01)
+
+- Status: **implemented**; parent(s): REC-S01, REC-S08.
+- Acceptance: A page's `/Thumb` -- a picture of the page as it was -- goes with the page's other private data
+through both Remove Hidden Information and Sanitize, so a sanitized file no longer shows what had
+been removed from a page. Only a page's own entry is swept: elsewhere `/Thumb` is a name a producer
+chose and is left alone. Purified text: Sanitize's PrivateData category counts and removes it.
+
+- Audit: Reached from the upstream comparison at 1c13cd68: upstream took page thumbnails out with the
+private-data keys (2679cf18, #6749) and our sanitize left them.
+
+Redaction already handled this, and that is why it went unnoticed: `apply` removes `/Thumb` from a
+page it redacts (`crates/redact/src/lib.rs:390`). Sanitize is the other path -- the one where
+nothing was redacted, so `apply` never runs -- and it removed only `/PieceInfo`. A file cleaned by
+Sanitize alone kept a full picture of every page as it was before whatever had been removed.
+
+What the port had to be careful about:
+- `/Thumb` is a page entry. Elsewhere it is a name a producer chose (a collection item's field), so
+  it is not swept like `/PieceInfo` is: the source of the list is the page tree, not every
+  dictionary key of that name.
+- The page walk stops at its own limits and does not visit a page outside the tree, which a full
+  save still writes when a destination names it. `page_thumbnails` adds every object that says
+  `/Type /Page`, and every leaf of a page-tree node that says neither `/Type /Page` nor
+  `/Type /Pages`, so a leaf the walk gave up before reaching is still cleaned.
+- Count and removal now agree: `scan` counts what `remove_hidden` unlinks. The count is read before
+  anything is removed, so a category that reports 4 removes 4.
+
+- Ci: not run
+- Notes: The category label said "Private data of other applications" and now also removes thumbnails, so
+the label says so and its 15 translations were updated with it. Left unchanged it would have been a
+list that under-describes what the button does.
+
+Two tests: the sanitize path (count 4, all thumbs gone, neither marker in a full save) and a
+`/Thumb` that is a collection field rather than a picture, which must survive. The second also pins
+the "nothing to remove" contract: `remove_hidden` returns `NothingToApply` rather than an empty Ok.
+
+Not verified: this container has no Rust toolchain, so the crate tests have not run here and no CI
+run exists yet. Recorded as implemented, not verified, until a green run says otherwise.
+
+- Local evidence: crates/redact/src/tests.rs::sanitize_removes_page_thumbnails: PrivateData counts 4, all thumbnails and /PieceInfo go, neither thumbnail marker survives a full save, a rescan counts 0.
+- Local evidence: crates/redact/src/tests.rs::a_thumb_that_is_not_a_page_entry_is_left_alone: a collection schema's Thumb field is untouched and the call reports NothingToApply.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+
+### B057: A comment without text is saved without /Contents (REC-C01)
+
+- Status: **implemented**; parent(s): REC-C01.
+- Acceptance: A new comment with no text has no `/Contents` key, and clearing a comment's text removes the key
+rather than writing an empty string, so macOS Preview does not mark a highlight as holding a note.
+Reading is unchanged: a comment with no key reads back as no text.
+
+- Audit: Reached from the upstream comparison: upstream stopped writing an empty `/Contents` (b026f59f,
+#7434). Ours wrote one unconditionally in `base_dict`, which every new comment goes through, and
+`set_contents` wrote an empty one when the text was cleared.
+
+The failure is a cross-reader one and easy to miss from inside this app: everything here reads
+`/Contents` through a helper that turns a missing key into an empty string, so the app looked
+correct. macOS Preview treats the presence of the key -- even empty -- as "this markup has a note"
+and draws a note bubble on every highlight. Acrobat omits the key for a highlight without a note.
+
+- Ci: not run
+- Notes: Reading needed no change: `Summary.contents` is already `None` when the key is absent, and the test
+helper `text()` already returns "" for it, which is why nothing else had to move.
+
+The new test covers both directions (created without text, and cleared after) and asserts the
+summary agrees, so a reader that lists comments sees the same thing as the file.
+
+Not verified: no Rust toolchain here and no CI run yet.
+
+- Local evidence: crates/annot/src/tests.rs::a_comment_without_text_is_saved_without_contents: a textless highlight has no /Contents, a noted one keeps it, clearing removes it, and summaries agree.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+
+### B058: Drop bookmarks left pointing nowhere by a page delete (REC-P05)
+
+- Status: **implemented**; parent(s): REC-P05.
+- Acceptance: Deleting pages takes the bookmarks that only led to them out of the outline, instead of leaving
+headings that point nowhere. A bookmark with surviving children stays as the heading for them, and
+the removal cascades: a heading whose last child goes with the delete goes too. A bookmark that
+never had a destination is not swept by an unrelated delete, and `/Count` is recomputed.
+
+- Audit: Reached from the upstream comparison: upstream dropped the bookmarks of deleted pages (d9926554,
+#2902). Ours stripped the destination and left the item, so the outline of a document whose pages had
+been deleted filled up with headings that go nowhere.
+
+The port needed two things our outline module did not have -- `tree` (one walk, each item under one
+parent) and `unlink_items` (relink around the removed items, fixing a parent whose `/First` or
+`/Last` still leads into one it does not own) -- and the cascade in `delete_pages`. Only items that
+lost a destination in this call start it, which is what keeps an unrelated delete from sweeping a
+bookmark that never had one.
+
+- Ci: not run
+- Notes: `deleted_pages_are_not_kept_by_what_points_at_them` asserted the old behaviour in so many words --
+it checked that the bookmark was still there with no `/Dest` -- so it now asserts the outline is
+empty and the catalog's `/Outlines` went with it. That is the fix, not a test bent to fit.
+
+The cascade is linear: each item counts its remaining children and a removal notifies its one
+parent, so no walk is repeated per removal.
+
+Not verified: no Rust toolchain here and no CI run yet. The cascade and the "never had a
+destination" case are the two places I would look first if CI disagrees.
+
+- Local evidence: crates/organize/src/tests.rs::deleting_a_page_drops_bookmarks_that_no_longer_lead_anywhere: a heading keeps its surviving child and its /Count, a leaf that only went to the deleted page is gone.
+- Local evidence: crates/organize/src/tests.rs::bookmarks_emptied_by_a_delete_cascade_up: three levels collapse when the only leaf went.
+- Local evidence: crates/organize/src/tests.rs::a_bookmark_without_a_destination_survives_an_unrelated_delete: a heading that never had one is left alone.
+- Local evidence: crates/organize/src/tests.rs::deleted_pages_are_not_kept_by_what_points_at_them: updated to the new behaviour -- the outline is empty and /Outlines is gone.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+
+### B059: Draw added Greek and Cyrillic text (REC-E03)
+
+- Status: **implemented**; parent(s): REC-E03, GAP-edit.rtl-cjk-editing.
+- Acceptance: Added text in Greek or Cyrillic is drawn with the faces bundled with the app instead of being
+refused, and copies and searches back to the characters that were typed through `/ToUnicode`. A
+mixed line keeps its Latin in the standard font. A character no bundled face covers is still
+refused with its name, never saved as `?`.
+
+- Audit: Reached from the upstream comparison: upstream let added text use the bundled Latin face (86db88e6,
+#9016). Ours refused anything outside WinAnsiEncoding, so Greek and Cyrillic could not be added at
+all -- while the faces shipped with the build draw them, and `text_edit` already uses their Cyrillic
+and Greek coverage for existing text (`crates/edit/src/text.rs:791`). The two paths disagreed about
+what the same faces can do.
+
+Upstream's route is an embedded Type 0 font. This tree has no composite-font writer -- every `Type0`
+here is read, never written -- so the port takes the writer it does have: the Type 3 fallback that
+`text_edit` uses for Japanese. It fits: one font per item, glyphs as charprocs, `/ToUnicode` for
+copy and search. It is not the same thing as loading a font from disk, which stays a gap
+(`docs/added-text-fonts.md`).
+
+- Ci: not run
+- Notes: Three things in this port are mine rather than upstream's, and each is a place the port could have
+been wrong:
+
+1. `draw` copies the item's fonts into the resources *before* calling `type3_font`, which adds to
+   the map it is given. Without handing the page the map again, the font would have been in the
+   content stream and missing from `/Resources`: a page that draws nothing.
+2. Alignment has to measure the run in the face it is drawn with. Measured with the standard font's
+   advances, a centred or right-aligned Greek line sits off its mark -- visible, and not a rounding
+   error.
+3. Setting the whole line in a Gothic fallback face is wrong for a mixed line. Only the run that
+   needs it is substituted, so "Hello Привет" keeps its Latin in the font that was asked for.
+
+The UI said "only Western European characters can be added as text". That became false, so the
+warning and its 15 translations now name the character and say it cannot be added *yet*, and the
+"Standard fonts; text outside Windows-1252 isn't supported yet" footer says what the app does now.
+
+`type3_font`'s limits are inherited deliberately: 240 unique characters per item and one font per
+item. For a paragraph of Greek or Cyrillic that is not a real constraint; for a page of CJK it
+eventually would be, and that is a font-subsystem question, not this component's.
+
+Not verified: no Rust toolchain here and no CI run yet. The tests skip themselves without
+craft-fonts, so CI without `CRAFT_FONTS_DIR` will show them as passing without exercising the path.
+
+- Local evidence: crates/edit/src/tests.rs::added_greek_and_cyrillic_are_drawn_and_read_back: Greek and Cyrillic are accepted and every character maps back through the Type 3 /ToUnicode CMap.
+- Local evidence: crates/edit/src/tests.rs::a_mixed_line_keeps_its_latin_in_the_standard_font: the Latin run stays a WinAnsi string, only the Cyrillic run is substituted.
+- Local evidence: crates/edit/src/tests.rs::added_text_no_face_draws_is_still_refused: a character no face covers is reported and refused, not saved as '?'.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.

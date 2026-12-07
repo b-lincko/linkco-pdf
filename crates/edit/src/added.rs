@@ -294,6 +294,18 @@ fn needs_fallback(t: &AddedText) -> bool {
         .any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && !c.is_control() && !is_arabic(c) && is_wide_fallback(c))
 }
 
+/// The width of one run of a line, in the face it will be drawn with: the fallback's own advances
+/// for a run only it can draw, the standard font's otherwise. Measuring with the wrong one would
+/// put a centred or right-aligned line off its mark.
+fn run_width(t: &AddedText, fallback: &crate::text::Type3Fallback, wide: bool, run: &str) -> f64 {
+    if wide {
+        let units: f64 = run.chars().map(|c| fallback.codes.iter().find(|(ch, _, _)| *ch == c).map_or(0.0, |(_, _, w)| *w)).sum();
+        units * t.size
+    } else {
+        t.family.width(run, t.size, t.bold)
+    }
+}
+
 /// An Arabic character the face shapes and draws (U+061C, a direction mark, is dropped).
 fn shaped_arabic(c: char) -> bool {
     is_arabic(c) && !is_bidi_control(c)
@@ -621,44 +633,70 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
             // character is drawn exactly as the face has it and copy/search read it back through
             // `/ToUnicode`. Without the faces the text is refused, not printed as `?`.
             if needs_fallback(t) {
-                let fallback = crate::text::type3_font(doc, &mut fonts, &t.text, t.family, t.bold)?;
+                let fallback = crate::text::type3_font(doc, &mut fonts, &t.text, t.family, t.bold).map_err(|e| {
+                    // `type3_font` reports a face that lacks a character without saying which one,
+                    // or as a "no glyph" that reads like a font problem rather than a text one.
+                    // Name the character the way every other refusal here does.
+                    let missing = t
+                        .text
+                        .chars()
+                        .find(|c| !pdfcraft_fonts::document_japanese_fonts_for_style(t.family == Family::Times, t.bold).iter().any(|f| pdfcraft_fonts::japanese_glyph_from(f, *c).is_ok()));
+                    match missing {
+                        Some(c) => crate::undrawable(c),
+                        None => e,
+                    }
+                })?;
                 // `type3_font` adds the font to `fonts` after the resources were copied above, so
                 // the page is handed the map again with it in.
                 res.set(b"Font".to_vec(), Object::Dict(fonts.clone()));
-                let lines = lines(t);
-                let all = lines.len();
-                for (i, line) in lines.iter().enumerate() {
-                    let Some(codes) = crate::text::type3_encode(&fallback, line) else {
-                        // The face has no glyph for one of these; name the character, not the line.
-                        let missing = line.chars().find(|c| crate::text::type3_encode(&fallback, &c.to_string()).is_none());
-                        return Err(crate::undrawable(missing.unwrap_or('?')));
-                    };
-                    // The line's width in the face it is actually drawn with: the fallback's own
-                    // advances, not the standard font's, or a centred line would sit off-centre.
-                    let w = line
-                        .chars()
-                        .map(|c| fallback.codes.iter().find(|(ch, _, _)| *ch == c).map_or(0.0, |(_, _, width)| *width))
-                        .sum::<f64>()
-                        * t.size
-                        + t.char_spacing * line.chars().count() as f64;
-                    let x = match t.align {
+                let all = lines(t);
+                out.extend(format!("BT {cr} {cg} {cb} rg\n").bytes());
+                for (i, line) in all.iter().enumerate() {
+                    // A run of characters only the fallback face can draw (Greek, Cyrillic) is set
+                    // in it; a run the standard font draws stays there, so a mixed line keeps its
+                    // Latin in the font that was asked for (upstream #9016 draws only the run
+                    // that needs the extra face).
+                    let mut runs: Vec<(bool, String)> = Vec::new();
+                    for c in line.chars() {
+                        let wide = is_wide_fallback(c) && !pdfcraft_fonts::win_ansi_encodable(c);
+                        match runs.last_mut() {
+                            Some((kind, run)) if *kind == wide => run.push(c),
+                            _ => runs.push((wide, c.to_string())),
+                        }
+                    }
+                    let w: f64 = runs.iter().map(|(wide, run)| run_width(t, &fallback, *wide, run)).sum();
+                    let x0 = match t.align {
                         Align::Left | Align::Justify => r[0],
                         Align::Center => r[0] + ((r[2] - r[0]) - w) / 2.0,
                         Align::Right => r[2] - w,
                     };
                     let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
                     let spaces = line.matches(' ').count();
-                    let tw = if t.align == Align::Justify && i + 1 < all && spaces > 0 {
+                    let tw = if t.align == Align::Justify && i + 1 < all.len() && spaces > 0 {
                         ((r[2] - r[0]) - w).max(0.0) / spaces as f64
                     } else {
                         0.0
                     };
-                    out.extend(format!("BT /{} {} Tf {} {} {} rg\n", fallback.name, n(t.size), n(cr), n(cg), n(cb)).bytes());
-                    out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(x), n(y), n(tw)).bytes());
-                    out.extend(literal(&codes));
-                    out.extend_from_slice(b" Tj\nET\n");
+                    let mut pen = x0;
+                    for (wide, run) in &runs {
+                        out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(pen), n(y), n(tw)).bytes());
+                        if *wide {
+                            let Some(codes) = crate::text::type3_encode(&fallback, run) else {
+                                // The face has no glyph for one of these; name the character.
+                                let missing = run.chars().find(|c| crate::text::type3_encode(&fallback, &c.to_string()).is_none());
+                                return Err(crate::undrawable(missing.unwrap_or('?')));
+                            };
+                            out.extend(format!("/{} {} Tf ", fallback.name, n(t.size)).bytes());
+                            out.extend(literal(&codes));
+                        } else {
+                            out.extend(format!("/{name} {} Tf ", n(t.size)).bytes());
+                            out.extend(literal(&win_ansi(run)));
+                        }
+                        out.extend_from_slice(b" Tj\n");
+                        pen += run_width(t, &fallback, *wide, run);
+                    }
                 }
-                out.extend_from_slice(b"Q\n");
+                out.extend_from_slice(b"ET\nQ\n");
                 return Ok((out, res));
             }
             out.extend(format!("BT /{name} {} Tf {} {} {} rg\n", n(t.size), n(cr), n(cg), n(cb)).bytes());

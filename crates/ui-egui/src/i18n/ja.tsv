@@ -1128,7 +1128,7 @@
 	Hidden text	非表示テキスト
 	Hidden layers	非表示レイヤー
 	Links, actions and JavaScripts	リンク、アクション、JavaScript
-	Private data of other applications	他のアプリケーションのプライベートデータ
+	Private data of other applications and page thumbnails	他のアプリケーションのプライベートデータとページのサムネイル
 	None found	見つかりませんでした
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	フォームフィールドは統合され、値は表示されたまま残ります。保存時にファイル全体を書き直します。
 	Remove	削除

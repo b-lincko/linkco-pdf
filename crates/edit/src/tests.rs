@@ -283,6 +283,25 @@ fn added_greek_and_cyrillic_are_drawn_and_read_back() {
     }
 }
 
+/// A mixed line keeps its Latin in the standard font rather than setting the whole line in the
+/// fallback face: only the run that needs it is substituted (upstream #9016 draws only that run).
+#[test]
+fn a_mixed_line_keeps_its_latin_in_the_standard_font() {
+    if without_craft_fonts("a_mixed_line_keeps_its_latin_in_the_standard_font") {
+        return;
+    }
+    let mut doc = fixture();
+    let item = AddedText { rect: [72.0, 600.0, 400.0, 700.0], text: "Hello \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}".into(), size: 14.0, ..AddedText::default() };
+    add_content(&mut doc, 0, &Content::Text(item)).unwrap();
+    let doc = reopen(&doc);
+    let item = list_added(&doc).into_iter().find(|a| a.page == 0).unwrap();
+    let Object::Stream(s) = &*doc.get(item.obj) else { panic!() };
+    let data = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
+    // The Latin run is a WinAnsi string in the item's standard font, not a hex Type 3 string.
+    assert!(data.contains("(Hello ) Tj"), "Latin stays in the standard font: {data}");
+    assert!(data.contains(" Tf <"), "the Cyrillic run is the substituted one: {data}");
+}
+
 /// The warning still fires for a character no face covers, rather than the text being saved as
 /// `?`.
 #[test]
