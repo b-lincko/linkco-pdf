@@ -279,9 +279,11 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
     })
 }
 
-/// Scripts neither the standard fonts (WinAnsi) nor a shaped face can draw, which the bundled
-/// Japanese faces do draw: Greek, Cyrillic and the Greek Extended block. The faces carry them --
-/// `proportional` respaces exactly this range -- they were simply never consulted for added text.
+/// The range the bundled Japanese faces are consulted for: Greek, Cyrillic and Greek Extended.
+/// `proportional` respaces exactly this range, and the faces draw most of it -- they were simply
+/// never consulted for added text. "Most" is meant: coverage varies between the faces and within
+/// Greek Extended, which is why whether a character is drawable is a per-character question asked
+/// of the faces (see `drawn_by_fallback`), not a range check.
 fn is_wide_fallback(c: char) -> bool {
     matches!(c as u32, 0x0370..=0x03FF | 0x0400..=0x052F | 0x1F00..=0x1FFF)
 }
