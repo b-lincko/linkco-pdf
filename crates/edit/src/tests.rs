@@ -347,6 +347,134 @@ fn a_wide_character_no_face_covers_is_refused_rather_than_drawn_as_a_question_ma
     assert!(refused.is_err(), "U+{:04X} is refused, not saved as '?'", u32::from(hole));
 }
 
+/// A page font the item can name: a Type 0 with `/Identity-H`, a `/ToUnicode` CMap and widths
+/// (the pattern from `crates/fonts/src/pdf.rs`). Its codes are two bytes, so the drawing path has
+/// to write hex, and its `/ToUnicode` is what copy and search read.
+fn add_document_font(doc: &mut Document, page: usize, resource: &str, pairs: &[(u16, char)]) {
+    let mut bfchar = String::new();
+    for (code, ch) in pairs {
+        bfchar.push_str(&format!("<{code:04X}> <{:04X}> ", u32::from(*ch)));
+    }
+    let cmap = format!(
+        "/CIDInit /ProcSet findresource begin 1 begincodespacerange <0000> <FFFF> endcodespacerange \
+         {} beginbfchar {bfchar}endbfchar end",
+        pairs.len()
+    );
+    let tu = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(pdfcraft_cos::Dict::new(), cmap.into_bytes())));
+    let mut desc = pdfcraft_cos::Dict::new();
+    desc.set(b"Subtype".to_vec(), Object::name("CIDFontType2"));
+    desc.set(b"BaseFont".to_vec(), Object::name("QWERTY+Noto"));
+    // One width per code, so the wrap and the alignment have real advances.
+    let mut w = vec![Object::Int(0)];
+    for (code, _) in pairs {
+        w.extend([Object::Int(i64::from(*code)), Object::Array(vec![Object::Int(500)])]);
+    }
+    desc.set(b"W".to_vec(), Object::Array(w));
+    let mut font = pdfcraft_cos::Dict::new();
+    font.set(b"Type".to_vec(), Object::name("Font"));
+    font.set(b"Subtype".to_vec(), Object::name("Type0"));
+    font.set(b"BaseFont".to_vec(), Object::name("QWERTY+Noto"));
+    font.set(b"Encoding".to_vec(), Object::name("Identity-H"));
+    font.set(b"DescendantFonts".to_vec(), Object::Array(vec![Object::Dict(desc)]));
+    font.set(b"ToUnicode".to_vec(), Object::Ref(tu));
+    let r = doc.add(Object::Dict(font));
+    // Put it in the page's own resources, beside the standard face the fixture already has.
+    let dict = pdfcraft_model::pages(doc)[page].dict.clone();
+    let mut res = dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+    let mut fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
+    fonts.set(resource.as_bytes().to_vec(), Object::Ref(r));
+    res.set(b"Font".to_vec(), Object::Dict(fonts));
+    doc.update_dict(pdfcraft_model::pages(doc)[page].obj, |d| d.set(b"Resources".to_vec(), Object::Dict(res)))
+        .unwrap();
+}
+
+/// #4978: an item can be drawn in a font the page already embeds, with hex codes in that font's
+/// own encoding. That is how added text can use a script no standard face has without embedding
+/// anything, and why the wrap uses that font's advances rather than Helvetica's.
+#[test]
+fn added_text_can_be_drawn_in_a_font_the_page_already_has() {
+    let mut doc = fixture();
+    // Greek, which WinAnsi cannot show at all.
+    // Space is declared too: a real font maps it, and `encode` refuses any character it cannot
+    // find, which is the behaviour this path wants.
+    add_document_font(&mut doc, 0, "DocFont", &[(0x0001, ' '), (0x0003, '\u{03b1}'), (0x0010, '\u{03b2}')]);
+    let item = AddedText {
+        rect: [72.0, 600.0, 300.0, 700.0],
+        text: "\u{03b1}\u{03b2}".into(),
+        size: 12.0,
+        font_resource: Some("DocFont".into()),
+        ..AddedText::default()
+    };
+    // Without a font resource this text is refused; naming one makes it drawable.
+    assert_eq!(first_undrawable(&item), Some('\u{03b1}'), "the standard faces cannot show it");
+    add_content(&mut doc, 0, &Content::Text(item)).expect("the page's own font draws it");
+
+    let doc = reopen(&doc);
+    let item = list_added(&doc).into_iter().find(|a| a.page == 0).unwrap();
+    // The resource name survives a save, so the item stays editable in the font it was set in.
+    let Content::Text(t) = &item.content else { panic!("text") };
+    assert_eq!(t.font_resource.as_deref(), Some("DocFont"), "the font rides along in /PCAdded");
+    let Object::Stream(s) = &*doc.get(item.obj) else { panic!("a stream") };
+    let data = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
+    // Hex in the named font: `(alpha)` would be the standard face, and the codes are two bytes.
+    assert!(data.contains("/DocFont 12 Tf"), "drawn in the page's font: {data}");
+    assert!(data.contains("<00030010> Tj"), "two-byte hex codes: {data}");
+    // A space the font does not map is refused with the character named, not written as a `?`.
+    let no_space = AddedText { text: "\u{03b1} \u{03b2}".into(), ..t.clone() };
+    let mut doc2 = fixture();
+    add_document_font(&mut doc2, 0, "DocFont", &[(0x0003, '\u{03b1}'), (0x0010, '\u{03b2}')]);
+    let err = add_content(&mut doc2, 0, &Content::Text(no_space)).unwrap_err().to_string();
+    assert!(err.contains("U+0020"), "the unmapped space is named: {err}");
+    // And the page did not gain a copy of the font: it is still the one resource.
+    let page = &pdfcraft_model::pages(&doc)[0];
+    let res = doc.resolve(page.dict.get(b"Resources").unwrap()).as_dict().cloned().unwrap();
+    let fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap();
+    let names: Vec<String> = fonts.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect();
+    assert_eq!(fonts.len(), 2, "F1 and DocFont, nothing added: {names:?}");
+}
+
+/// The accessor a caller uses to offer the page's own fonts for an item.
+#[test]
+fn page_font_names_lists_what_the_page_already_embeds() {
+    let mut doc = fixture();
+    assert_eq!(page_font_names(&doc, 0), ["F1"], "the fixture's standard face");
+    add_document_font(&mut doc, 0, "DocFont", &[(0x0001, ' ')]);
+    assert_eq!(page_font_names(&doc, 0), ["DocFont", "F1"]);
+}
+
+/// A named font that the page does not have is refused rather than drawn in a standard face: the
+/// item was authored in one font and must not silently change.
+#[test]
+fn added_text_naming_a_font_the_page_lacks_is_refused() {
+    let mut doc = fixture();
+    let item = AddedText {
+        rect: [72.0, 600.0, 300.0, 700.0],
+        text: "hello".into(),
+        size: 12.0,
+        font_resource: Some("Missing".into()),
+        ..AddedText::default()
+    };
+    let err = add_content(&mut doc, 0, &Content::Text(item)).unwrap_err().to_string();
+    assert!(err.contains("Missing"), "the missing font is named: {err}");
+}
+
+/// A character the named font cannot encode is refused with the character named, exactly as a
+/// standard-face item refuses what WinAnsi lacks.
+#[test]
+fn a_document_font_that_cannot_encode_a_character_is_refused() {
+    let mut doc = fixture();
+    add_document_font(&mut doc, 0, "DocFont", &[(0x0003, '\u{03b1}')]);
+    let item = AddedText {
+        rect: [72.0, 600.0, 300.0, 700.0],
+        text: "\u{03b1}\u{4e2d}".into(),
+        size: 12.0,
+        font_resource: Some("DocFont".into()),
+        ..AddedText::default()
+    };
+    let err = add_content(&mut doc, 0, &Content::Text(item)).unwrap_err().to_string();
+    assert!(err.contains("U+4E2D"), "the character is named: {err}");
+}
+
 #[test]
 fn added_items_follow_the_page_user_unit() {
     let mut doc = fixture();

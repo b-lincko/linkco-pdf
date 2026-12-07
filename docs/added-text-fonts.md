@@ -74,6 +74,13 @@ Two paths out, and they are not equal:
 
 The gap that matters for the user is the first. The second is a different project.
 
+**Decided (B059, B060).** Path 1 is what B059 does: Greek and Cyrillic added text is drawn from
+the bundled faces through the existing Type 3 writer, so it needs no new font subsystem. The named
+page font resource is B060 and is now implemented: an item can name a font the page already
+embeds, is drawn in that font's own encoding, keeps the name across saves, and is refused rather
+than silently re-set in a standard face. Path 2 (writing composite fonts from a file the user
+picks) remains unscoped, and is still why "load a font from my disk" is not supported.
+
 ## What this means for the node
 
 `GAP-edit.rtl-cjk-editing` stays open either way: this is about *adding* text in other
@@ -82,13 +89,13 @@ neighbourhood and still mostly unbuilt.
 
 ## Preconditions for opening a component
 
-- Decide between path 1 and path 2 above. They are different components with different
-  acceptance criteria; path 1 can be written now, path 2 needs its own design note.
-- Decide whether a named page font resource (`font_resource`) is in scope on its own.
-  It is much smaller than either path and has a genuine use: an item that was added with
-  a custom font, reopened, and edited should keep that font. Without font *creation*, it
-  only becomes reachable once a page already holds a suitable embedded font — which is
-  common in real documents (any PDF with embedded Cyrillic or CJK text has one).
+- ~~Decide between path 1 and path 2 above.~~ Path 1 was chosen and shipped in B059; path 2
+  needs its own design note before anyone starts it.
+- ~~Decide whether a named page font resource (`font_resource`) is in scope on its own.~~
+  In scope, shipped in B060. Without font *creation* it only becomes reachable once a page
+  already holds a suitable embedded font — which is common in real documents (any PDF with
+  embedded Cyrillic or CJK text has one) — so it answers "keep this document's font" and
+  "add text in a script this page already uses", not "use my own font file".
 - Nothing here should be attempted before the panel question is settled: the current
   font picker in `crates/ui-egui/src/content_ui.rs` lists the three families and says
   "Standard fonts; text outside Windows-1252 isn't supported yet". A component that adds

@@ -841,3 +841,26 @@ and it takes the item's style exactly as `type3_font` does. The regression test 
 characters they carry rather than assuming, because the comment above the range asserted full
 coverage and that assertion was false.
 "
+B060,component,basic,P0,Added text in a font the page already embeds (REC-E03),implemented,bounded implementation component,REC-E03; GAP-edit.rtl-cjk-editing,"An added text item can name a font resource the page already holds, and is then drawn in that
+font's own encoding: hex codes, its real advances for the wrap and the alignment, and its
+`/ToUnicode` for copy and search. The name is kept in `/PCAdded` as `/FontResource`, so an item
+reopened after a save is still set in the same font. A name the page does not hold, and a
+character the named font cannot encode, are both refused with what is missing named -- never drawn
+as a `?` and never silently re-set in a standard face. Nothing is added to the page's resources:
+the font was already there.
+","Three things this had to get right:
+
+- The wrap and the alignment use the named font's advances, not Helvetica's. A document font is the
+  only thing that knows how wide its glyphs are, and measuring with the wrong one puts a centred
+  line off its mark -- the same mistake B059 made with the Type 3 face.
+- The text is written as a hex string, not a literal: a composite font's code can be any byte,
+  including `(`, `)` and `\`, and a literal would need escaping per byte.
+- Validation asks the named font what it can encode, which is a different question from the
+  standard-face rules. A space the font does not map is refused with U+0020 named.
+
+`page_font_names` is the accessor a caller uses to offer the page's fonts. It is not yet wired to
+the Format-text panel: the panel receives only the item's style, and the app holds document bytes
+rather than a parsed document, so listing fonts per frame needs a cache this change does not add.
+The capability is reachable from the API and from tests; the picker is not, and the scope document
+says a user-facing component needs one. That is recorded rather than glossed over.
+"

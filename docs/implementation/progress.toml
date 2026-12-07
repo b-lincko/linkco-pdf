@@ -3,7 +3,7 @@
 [workflow]
 order = ["basic", "advanced", "future"]
 active_stage = "basic"
-active_component = "B059"
+active_component = "B060"
 confirmation_required_after_each_component = false
 auto_advance = false # Stage changes still require explicit approval.
 batch_authorized_stage = "basic"
@@ -1704,3 +1704,64 @@ local_evidence = [
 ]
 ci = "partial"
 ci_run_urls = ["https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724"]
+
+[components.B060]
+title = "Added text in a font the page already embeds (REC-E03)"
+stage = "basic"
+parent_tasks = ["REC-E03", "GAP-edit.rtl-cjk-editing"]
+status = "implemented"
+code = [
+  "crates/edit/src/added.rs",
+  "crates/edit/src/lib.rs",
+  "crates/edit/src/tests.rs",
+  "docs/added-text-fonts.md",
+]
+acceptance = """
+An added text item can name a font resource the page already holds, and is then drawn in that
+font's own encoding: hex codes, its real advances for the wrap and the alignment, and its
+`/ToUnicode` for copy and search. The name is kept in `/PCAdded` as `/FontResource`, so an item
+reopened after a save is still set in the same font. A name the page does not hold, and a
+character the named font cannot encode, are both refused with what is missing named -- never drawn
+as a `?` and never silently re-set in a standard face. Nothing is added to the page's resources:
+the font was already there.
+"""
+audit = """
+This is the third precondition of `docs/added-text-fonts.md`: the named page font resource. It is
+much smaller than building a font and has a real use -- an item added in a document's own font
+should keep it, and added text can then use a script the page already carries without embedding
+anything, since real documents with embedded Cyrillic or CJK text have such a font.
+
+Upstream's `014f2c74` (#4978) is the same idea. Its second half -- a rebuilt Format-text panel with
+a font picker, **Load font…** and the installed fonts -- is upstream UI on craft (#8160) and has no
+counterpart here, so it is not ported.
+
+The path was chosen by the scope document rather than assumed: path 1 (the bundled faces through
+the existing Type 3 writer) is B059, path 2 (writing composite fonts from a user's file) is a font
+subsystem this tree has nothing of, and is still unscoped.
+"""
+notes = """
+Three things this had to get right:
+
+- The wrap and the alignment use the named font's advances, not Helvetica's. A document font is the
+  only thing that knows how wide its glyphs are, and measuring with the wrong one puts a centred
+  line off its mark -- the same mistake B059 made with the Type 3 face.
+- The text is written as a hex string, not a literal: a composite font's code can be any byte,
+  including `(`, `)` and `\\`, and a literal would need escaping per byte.
+- Validation asks the named font what it can encode, which is a different question from the
+  standard-face rules. A space the font does not map is refused with U+0020 named.
+
+`page_font_names` is the accessor a caller uses to offer the page's fonts. It is not yet wired to
+the Format-text panel: the panel receives only the item's style, and the app holds document bytes
+rather than a parsed document, so listing fonts per frame needs a cache this change does not add.
+The capability is reachable from the API and from tests; the picker is not, and the scope document
+says a user-facing component needs one. That is recorded rather than glossed over.
+"""
+local_evidence = [
+  "crates/edit/src/tests.rs::added_text_can_be_drawn_in_a_font_the_page_already_has: Greek text with no standard-face glyphs is drawn in the page's Type 0 font, as two-byte hex, the name survives /PCAdded, and the page gains no font resource",
+  "crates/edit/src/tests.rs::added_text_naming_a_font_the_page_lacks_is_refused: the missing name is in the error",
+  "crates/edit/src/tests.rs::a_document_font_that_cannot_encode_a_character_is_refused: U+4E2D is named, not drawn as '?'",
+  "crates/edit/src/tests.rs::page_font_names_lists_what_the_page_already_embeds: F1, then DocFont and F1",
+  "docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass",
+]
+ci = "not run"
+ci_run_urls = []
