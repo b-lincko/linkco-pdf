@@ -347,7 +347,7 @@
 	Centre	居中
 	Align right	右對齊
 	Justify	兩端對齊
-	Standard fonts; text outside Windows-1252 isn't supported yet.	標準字型；尚不支援 Windows-1252 之外的文字。
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	標準字型，希臘文與西里爾文使用隨附字型；其他文字尚不支援。
 	Edit image	編輯圖片
 	Rotate counterclockwise	逆時針旋轉
 	Rotate clockwise	順時針旋轉
@@ -1986,7 +1986,7 @@
 	Couldn't import the signature image: {e}	無法匯入簽名圖像：{e}
 	Go to page…	轉到頁面…
 	Reopen the files that were open when Linkco PDF Editor last closed	重新開啟上次關閉 Linkco PDF Editor 時開啟的檔案
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	標準字型無法顯示「{c}」（{code}）。目前只能新增西歐字元作為文字。
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	標準字型無法顯示「{c}」（{code}）。此字元目前無法新增為文字。
 	Open arrow	開口箭頭
 	Closed arrow	閉合箭頭
 	Butt	平頭

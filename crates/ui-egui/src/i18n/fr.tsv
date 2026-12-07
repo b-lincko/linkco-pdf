@@ -672,7 +672,7 @@
 	Centre	Centrer
 	Align right	Aligner à droite
 	Justify	Justifier
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Polices standard ; le texte hors Windows-1252 n'est pas encore pris en charge.
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Polices standard, avec le grec et le cyrillique issus des polices fournies ; les autres systèmes d'écriture ne sont pas encore pris en charge.
 	Edit image	Modifier l'image
 	Rotate counterclockwise	Pivoter vers la gauche
 	Rotate clockwise	Pivoter vers la droite
@@ -2060,7 +2060,7 @@
 	Pinned {folder} to Home	{folder} épinglé à l'Accueil
 	No recent files	Aucun fichier récent
 	Go to page…	Aller à la page…
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Les polices standard ne peuvent pas afficher « {c} » ({code}). Pour l'instant, seuls les caractères d'Europe occidentale peuvent être ajoutés comme texte.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Les polices standard ne peuvent pas afficher « {c} » ({code}). Ce caractère ne peut pas encore être ajouté comme texte.
 	Larger pages	Pages plus grandes
 	Smaller pages	Pages plus petites
 	Reset page size	Rétablir la taille des pages

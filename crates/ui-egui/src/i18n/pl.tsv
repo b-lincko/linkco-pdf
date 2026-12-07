@@ -694,7 +694,7 @@
 	Centre	Wyśrodkuj
 	Align right	Wyrównaj do prawej
 	Justify	Wyjustuj
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Standardowe czcionki; tekst spoza Windows-1252 nie jest jeszcze obsługiwany.
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Czcionki standardowe, z greką i cyrylicą z dołączonych czcionek; inne systemy pisma nie są jeszcze obsługiwane.
 	Edit image	Edytuj obraz
 	Rotate counterclockwise	Obróć w lewo
 	Rotate clockwise	Obróć w prawo
@@ -1979,7 +1979,7 @@
 	Couldn't import the signature image: {e}	Nie można zaimportować obrazu podpisu: {e}
 	Go to page…	Przejdź do strony…
 	Reopen the files that were open when Linkco PDF Editor last closed	Otwórz ponownie pliki otwarte przy ostatnim zamknięciu Linkco PDF Editor
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Standardowe czcionki nie obsługują znaku „{c}” ({code}). Na razie można dodawać tylko tekst ze znakami zachodnioeuropejskimi.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Standardowe czcionki nie obsługują znaku „{c}” ({code}). Tego znaku nie można jeszcze dodać jako tekstu.
 	Open arrow	Otwarta strzałka
 	Closed arrow	Zamknięta strzałka
 	Butt	Poprzeczna kreska

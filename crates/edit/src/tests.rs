@@ -259,6 +259,41 @@ fn flattening_keeps_a_comment_it_cannot_draw() {
 /// Display space is in points, so on a `/UserUnit 2` page an item's box maps to half as many
 /// user-space units. Items record the `/UserUnit` they were written for; one without it was
 /// written when display space was in user-space units, and reads back scaled to points.
+/// #9016: Greek and Cyrillic are outside WinAnsiEncoding, which used to refuse them outright even
+/// though the bundled faces draw them. They are set as a Type 3 font with a `/ToUnicode` CMap, so
+/// the characters survive a copy-and-paste or a search of the saved page.
+#[test]
+fn added_greek_and_cyrillic_are_drawn_and_read_back() {
+    if without_craft_fonts("added_greek_and_cyrillic_are_drawn_and_read_back") {
+        return;
+    }
+    for text in ["\u{3b1}\u{3b2}\u{3b3}", "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}"] {
+        let mut doc = fixture();
+        let item = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: text.into(), size: 14.0, ..AddedText::default() };
+        assert_eq!(first_undrawable(&item), None, "{text} is drawable");
+        add_content(&mut doc, 0, &Content::Text(item)).unwrap();
+        let doc = reopen(&doc);
+        // The Type 3 font maps every code back to its character through /ToUnicode, which is what
+        // copy, search and selection read.
+        let mut chars: Vec<char> = added_to_unicode(&doc, 0).into_iter().map(|(_, c)| c).collect();
+        chars.sort_unstable();
+        let mut want: Vec<char> = text.chars().collect();
+        want.sort_unstable();
+        assert_eq!(chars, want, "every character maps back to itself");
+    }
+}
+
+/// The warning still fires for a character no face covers, rather than the text being saved as
+/// `?`.
+#[test]
+fn added_text_no_face_draws_is_still_refused() {
+    let mut doc = fixture();
+    // A Brahmi letter: outside WinAnsi, outside the wide fallback, outside Arabic.
+    let item = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "\u{11013}".into(), size: 14.0, ..AddedText::default() };
+    assert_eq!(first_undrawable(&item), Some('\u{11013}'));
+    assert!(add_content(&mut doc, 0, &Content::Text(item)).is_err(), "it is refused, not saved as '?'");
+}
+
 #[test]
 fn added_items_follow_the_page_user_unit() {
     let mut doc = fixture();
@@ -527,6 +562,31 @@ fn descriptor_text_page() -> Document {
     }
     out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1).as_bytes());
     Document::open(Arc::new(out)).unwrap()
+}
+
+/// The `<code> <character>` pairs of the added item's Type 3 `/ToUnicode` CMap: what copy and
+/// search read back out of the page.
+fn added_to_unicode(doc: &Document, page: usize) -> Vec<(u32, char)> {
+    let item = list_added(doc).into_iter().find(|a| a.page == page).expect("the item is on the page");
+    let Object::Stream(st) = &*doc.get(item.obj) else { panic!("the item is a stream") };
+    let data = String::from_utf8_lossy(&st.decoded().expect("the stream decodes")).into_owned();
+    let name = data.split(" Tf").next().expect("a Tf").rsplit('/').next().expect("a font name").to_string();
+    let page = &pdfcraft_model::pages(doc)[page];
+    let fonts = doc.resolve(page.dict.get(b"Resources").expect("resources")).as_dict().expect("a dict").get(b"Font").map(|f| doc.resolve(f)).expect("fonts");
+    let font = doc.resolve(fonts.as_dict().expect("a dict").get(name.as_bytes()).expect("the item's font"));
+    let tu = font.as_dict().expect("a font dict").get(b"ToUnicode").map(|t| doc.resolve(t)).expect("a /ToUnicode");
+    let Object::Stream(cmap) = &*tu else { panic!("/ToUnicode is a stream") };
+    let text = String::from_utf8_lossy(&cmap.decoded().expect("the CMap decodes")).into_owned();
+    // One `<CODE> <CHARACTER>` pair per line, as type3_font writes them.
+    text.lines()
+        .filter(|l| l.starts_with('<') && l.contains("> <"))
+        .map(|l| {
+            let (code, ch) = l.split_once("> <").expect("a pair");
+            let code = u32::from_str_radix(code.trim_start_matches('<'), 16).expect("a hex code");
+            let ch = u32::from_str_radix(ch.trim_end_matches('>'), 16).ok().and_then(char::from_u32).expect("a character");
+            (code, ch)
+        })
+        .collect()
 }
 
 /// The Japanese fallback face comes from craft-fonts, an optional build input.

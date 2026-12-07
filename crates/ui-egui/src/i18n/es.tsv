@@ -693,7 +693,7 @@
 	Centre	Centrar
 	Align right	Alinear a la derecha
 	Justify	Justificar
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Fuentes estándar; el texto fuera de Windows-1252 aún no es compatible.
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Fuentes estándar, con griego y cirílico de las fuentes incluidas; otros sistemas de escritura aún no son compatibles.
 	Edit image	Editar imagen
 	Rotate counterclockwise	Girar a la izquierda
 	Rotate clockwise	Girar a la derecha
@@ -2017,7 +2017,7 @@
 	Choose a PNG or JPEG image (up to 4 MiB). Transparency is preserved.	Elija una imagen PNG o JPEG (hasta 4 MiB). Se conserva la transparencia.
 	Couldn't import the signature image: {e}	No se pudo importar la imagen de la firma: {e}
 	Go to page…	Ir a la página…
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Las fuentes estándar no pueden mostrar «{c}» ({code}). Por ahora solo se pueden añadir como texto caracteres de Europa occidental.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Las fuentes estándar no pueden mostrar «{c}» ({code}). Este carácter aún no puede añadirse como texto.
 	Open arrow	Flecha abierta
 	Closed arrow	Flecha cerrada
 	Butt	Extremo recto

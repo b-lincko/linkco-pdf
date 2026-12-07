@@ -11,7 +11,7 @@ use crate::canvas::{DocView, PageXform};
 use crate::theme::Tokens;
 use crate::widgets;
 
-/// The colour of the warning under text the standard fonts can't draw.
+/// The colour of the warning under text no available font can draw.
 const UNDRAWABLE: Color32 = Color32::from_rgb(0xD7, 0x37, 0x3F);
 
 /// The first character of a draft that can't be drawn, as the engine decides it (it refuses
@@ -37,7 +37,7 @@ pub(crate) type UndrawableMemo = std::cell::RefCell<Option<(AddedText, Option<ch
 /// The warning shown for text with `c` in it.
 pub(crate) fn undrawable_message(c: char) -> String {
     crate::i18n::fmt(
-        tl!("The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now."),
+        tl!("The fonts can't draw “{c}” ({code}). This character can't be added as text yet."),
         &[("c", &c.to_string()), ("code", &format!("U+{:04X}", u32::from(c)))],
     )
 }
@@ -76,7 +76,7 @@ pub struct ContentView {
 }
 
 impl ContentView {
-    /// The draft's first character the standard fonts can't draw. Such a draft is kept open, and
+    /// The draft's first character no available font can draw. Such a draft is kept open, and
     /// counts as unsaved work, until it is corrected or discarded.
     pub(crate) fn blocked(&self) -> Option<char> {
         self.draft.as_ref().and_then(|d| undrawable(d, &self.undrawable))
@@ -451,7 +451,7 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> 
     if let Some(picked) = crate::comments::swatch_grid(ui, Some(c)) {
         s.color = picked;
     }
-    ui.label(egui::RichText::new(tl!("Standard fonts; text outside Windows-1252 isn't supported yet.")).small().color(t.text_faint));
+    ui.label(egui::RichText::new(tl!("Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.")).small().color(t.text_faint));
     (s != *style).then_some(s)
 }
 

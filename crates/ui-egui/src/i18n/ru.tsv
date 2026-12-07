@@ -693,7 +693,7 @@
 	Centre	По центру
 	Align right	Выровнять вправо
 	Justify	По ширине
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Стандартные шрифты; текст вне Windows-1252 пока не поддерживается.
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартные шрифты, греческий и кириллица — из встроенных шрифтов; другие письменности пока не поддерживаются.
 	Edit image	Редактировать изображение
 	Rotate counterclockwise	Повернуть против часовой стрелки
 	Rotate clockwise	Повернуть по часовой стрелке
@@ -2021,7 +2021,7 @@
 	Created a PDF from {n} files; left out: {names}	PDF создан из файлов: {n}; пропущены: {names}
 	Created a PDF from the first {n} files	PDF создан из первых файлов: {n}
 	Go to page…	Перейти на страницу…
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Стандартные шрифты не могут отобразить «{c}» ({code}). Пока в виде текста можно добавлять только западноевропейские символы.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Стандартные шрифты не могут отобразить «{c}» ({code}). Этот символ пока нельзя добавить как текст.
 	Larger pages	Крупнее страницы
 	Smaller pages	Мельче страницы
 	Reset page size	Сбросить размер страниц

@@ -699,7 +699,7 @@
 	Centre	中央揃え
 	Align right	右揃え
 	Justify	両端揃え
-	Standard fonts; text outside Windows-1252 isn't supported yet.	標準フォントを使用します。Windows-1252 に含まれない文字にはまだ対応していません。
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	標準フォントを使用し、ギリシャ文字とキリル文字は同梱フォントで表示します。その他の文字体系にはまだ対応していません。
 	Edit image	画像を編集
 	Rotate counterclockwise	反時計回りに回転
 	Rotate clockwise	時計回りに回転
@@ -1994,7 +1994,7 @@
 	Couldn't import the signature image: {e}	署名画像を読み込めませんでした: {e}
 	Go to page…	ページへ移動…
 	Reopen the files that were open when Linkco PDF Editor last closed	前回 Linkco PDF Editor を閉じたときに開いていたファイルを再度開く
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	標準フォントでは「{c}」（{code}）を表示できません。現在、テキストとして追加できるのは西ヨーロッパの文字のみです。
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	標準フォントでは「{c}」（{code}）を表示できません。この文字はまだテキストとして追加できません。
 	Open arrow	開いた矢印
 	Closed arrow	閉じた矢印
 	Butt	平ら

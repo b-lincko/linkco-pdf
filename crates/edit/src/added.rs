@@ -249,18 +249,25 @@ fn is_arabic(c: char) -> bool {
     matches!(u32::from(c), 0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFC)
 }
 
-/// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and not drawn
-/// with the craft-fonts Arabic face (#125), or Arabic that the face can't draw (or that has no
-/// face to draw it). Page-content tools refuse such text; the Add-text editor keeps it open.
+/// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and outside
+/// everything this build can draw. Three things can draw such text: the craft-fonts Arabic face
+/// (#125), that face's shaping of mixed Arabic/Latin runs, and the bundled Japanese faces, which
+/// carry Greek and Cyrillic (`proportional` respaces exactly that range). Page-content tools
+/// refuse text left over; the Add-text editor keeps it open while it is being typed.
 pub fn first_undrawable(t: &AddedText) -> Option<char> {
-    // Arabic that nothing can draw: there's no face, or the face lacks it.
+    // Arabic that nothing can draw: there's no face, or the face lacks the character.
     if let Some(c) = t.text.chars().find(|c| shaped_arabic(*c) && !pdfcraft_fonts::arabic_has(*c)) {
         return Some(c);
     }
-    if pdfcraft_fonts::document_arabic_font().is_none() || !t.text.chars().any(is_arabic) {
-        // Drawn line by line in the item's standard font (`\n` splits lines). Without the face
-        // that is also how `draw` redraws an existing item, so it's checked that way.
-        return t.text.split('\n').find_map(pdfcraft_fonts::first_non_win_ansi);
+    let arabic = t.text.chars().any(is_arabic) && pdfcraft_fonts::document_arabic_font().is_some();
+    if !arabic {
+        // Drawn line by line in the item's standard font, or as the bundled faces' outlines when
+        // `draw` reaches for them (`\n` splits lines). Checked the same way, so the warning and
+        // what is saved agree.
+        let wide = pdfcraft_fonts::document_japanese_font().is_some();
+        return t.text.chars().find(|c| {
+            !pdfcraft_fonts::win_ansi_encodable(*c) && !c.is_control() && !(wide && is_wide_fallback(*c))
+        });
     }
     // What `arabic_layout` leaves to the standard font, exactly as `draw_arabic` splits it.
     wrapped(t).into_iter().find_map(|(line, rtl)| {
@@ -270,6 +277,21 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
             Piece::Arabic(_) => None,
         })
     })
+}
+
+/// Scripts neither the standard fonts (WinAnsi) nor a shaped face can draw, which the bundled
+/// Japanese faces do draw: Greek, Cyrillic and the Greek Extended block. The faces carry them --
+/// `proportional` respaces exactly this range -- they were simply never consulted for added text.
+fn is_wide_fallback(c: char) -> bool {
+    matches!(c as u32, 0x0370..=0x03FF | 0x0400..=0x052F | 0x1F00..=0x1FFF)
+}
+
+/// A character of `t` that only a fallback face can show: outside WinAnsiEncoding, not Arabic or
+/// Hebrew (those have their own shaped faces), and one the bundled faces cover.
+fn needs_fallback(t: &AddedText) -> bool {
+    t.text
+        .chars()
+        .any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && !c.is_control() && !is_arabic(c) && is_wide_fallback(c))
 }
 
 /// An Arabic character the face shapes and draws (U+061C, a direction mark, is dropped).
@@ -594,6 +616,51 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
             res.set(b"Font".to_vec(), Object::Dict(fonts));
             let r = text_rect(t);
             let [cr, cg, cb] = t.color.map(|v| v.clamp(0.0, 1.0));
+            // Greek and Cyrillic are outside WinAnsi but inside the bundled Japanese faces, which
+            // draw them (upstream #9016). Such text is set as one Type 3 font per item, so every
+            // character is drawn exactly as the face has it and copy/search read it back through
+            // `/ToUnicode`. Without the faces the text is refused, not printed as `?`.
+            if needs_fallback(t) {
+                let fallback = crate::text::type3_font(doc, &mut fonts, &t.text, t.family, t.bold)?;
+                // `type3_font` adds the font to `fonts` after the resources were copied above, so
+                // the page is handed the map again with it in.
+                res.set(b"Font".to_vec(), Object::Dict(fonts.clone()));
+                let lines = lines(t);
+                let all = lines.len();
+                for (i, line) in lines.iter().enumerate() {
+                    let Some(codes) = crate::text::type3_encode(&fallback, line) else {
+                        // The face has no glyph for one of these; name the character, not the line.
+                        let missing = line.chars().find(|c| crate::text::type3_encode(&fallback, &c.to_string()).is_none());
+                        return Err(crate::undrawable(missing.unwrap_or('?')));
+                    };
+                    // The line's width in the face it is actually drawn with: the fallback's own
+                    // advances, not the standard font's, or a centred line would sit off-centre.
+                    let w = line
+                        .chars()
+                        .map(|c| fallback.codes.iter().find(|(ch, _, _)| *ch == c).map_or(0.0, |(_, _, width)| *width))
+                        .sum::<f64>()
+                        * t.size
+                        + t.char_spacing * line.chars().count() as f64;
+                    let x = match t.align {
+                        Align::Left | Align::Justify => r[0],
+                        Align::Center => r[0] + ((r[2] - r[0]) - w) / 2.0,
+                        Align::Right => r[2] - w,
+                    };
+                    let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
+                    let spaces = line.matches(' ').count();
+                    let tw = if t.align == Align::Justify && i + 1 < all && spaces > 0 {
+                        ((r[2] - r[0]) - w).max(0.0) / spaces as f64
+                    } else {
+                        0.0
+                    };
+                    out.extend(format!("BT /{} {} Tf {} {} {} rg\n", fallback.name, n(t.size), n(cr), n(cg), n(cb)).bytes());
+                    out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(x), n(y), n(tw)).bytes());
+                    out.extend(literal(&codes));
+                    out.extend_from_slice(b" Tj\nET\n");
+                }
+                out.extend_from_slice(b"Q\n");
+                return Ok((out, res));
+            }
             out.extend(format!("BT /{name} {} Tf {} {} {} rg\n", n(t.size), n(cr), n(cg), n(cb)).bytes());
             for (i, line) in lines(t).iter().enumerate() {
                 let w = t.family.width(line, t.size, t.bold);

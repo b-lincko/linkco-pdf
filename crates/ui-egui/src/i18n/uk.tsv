@@ -697,7 +697,7 @@
 	Centre	По центру
 	Align right	Вирівняти праворуч
 	Justify	За шириною
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Стандартні шрифти; текст поза Windows-1252 ще не підтримується.
+	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартні шрифти, грецька та кирилиця — з вбудованих шрифтів; інші письменності ще не підтримуються.
 	Edit image	Редагувати зображення
 	Rotate counterclockwise	Повернути проти годинникової стрілки
 	Rotate clockwise	Повернути за годинниковою стрілкою
@@ -2127,7 +2127,7 @@ calendar date	December	грудня
 	Reverse open arrow	Зворотна відкрита стрілка
 	Reverse closed arrow	Зворотна закрита стрілка
 	Slash	Коса риска
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Стандартні шрифти не можуть відобразити «{c}» ({code}). Поки що як текст можна додавати лише західноєвропейські символи.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Стандартні шрифти не можуть відобразити «{c}» ({code}). Цей символ поки не можна додати як текст.
 	Larger pages	Більші сторінки
 	Smaller pages	Менші сторінки
 	Reset page size	Скинути розмір сторінок
