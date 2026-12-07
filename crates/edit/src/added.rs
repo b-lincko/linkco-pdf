@@ -265,9 +265,7 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
         // `draw` reaches for them (`\n` splits lines). Checked the same way, so the warning and
         // what is saved agree.
         let wide = pdfcraft_fonts::document_japanese_font().is_some();
-        return t.text.chars().find(|c| {
-            !pdfcraft_fonts::win_ansi_encodable(*c) && !c.is_control() && !(wide && is_wide_fallback(*c))
-        });
+        return t.text.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !c.is_control() && !(wide && is_wide_fallback(*c)));
     }
     // What `arabic_layout` leaves to the standard font, exactly as `draw_arabic` splits it.
     wrapped(t).into_iter().find_map(|(line, rtl)| {
@@ -292,6 +290,13 @@ fn needs_fallback(t: &AddedText) -> bool {
     t.text
         .chars()
         .any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && !c.is_control() && !is_arabic(c) && is_wide_fallback(c))
+}
+
+/// Whether one of the bundled faces in `t`'s style has a glyph for `c`.
+fn a_face_draws(t: &AddedText, c: char) -> bool {
+    pdfcraft_fonts::document_japanese_fonts_for_style(t.family == Family::Times, t.bold)
+        .iter()
+        .any(|f| pdfcraft_fonts::japanese_glyph_from(f, c).is_ok())
 }
 
 /// The width of one run of a line, in the face it will be drawn with: the fallback's own advances
@@ -625,7 +630,9 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
                 out.extend_from_slice(b"Q\n");
                 return Ok((out, res));
             }
-            res.set(b"Font".to_vec(), Object::Dict(fonts));
+            // Kept so the fallback block below can add a Type 3 font to it after the resources
+            // are set: `type3_font` writes into `fonts`, which this line would otherwise move.
+            res.set(b"Font".to_vec(), Object::Dict(fonts.clone()));
             let r = text_rect(t);
             let [cr, cg, cb] = t.color.map(|v| v.clamp(0.0, 1.0));
             // Greek and Cyrillic are outside WinAnsi but inside the bundled Japanese faces, which
@@ -637,18 +644,15 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
                     // `type3_font` reports a face that lacks a character without saying which one,
                     // or as a "no glyph" that reads like a font problem rather than a text one.
                     // Name the character the way every other refusal here does.
-                    let missing = t
-                        .text
-                        .chars()
-                        .find(|c| !pdfcraft_fonts::document_japanese_fonts_for_style(t.family == Family::Times, t.bold).iter().any(|f| pdfcraft_fonts::japanese_glyph_from(f, *c).is_ok()));
+                    let missing = t.text.chars().find(|c| !a_face_draws(t, *c));
                     match missing {
                         Some(c) => crate::undrawable(c),
                         None => e,
                     }
                 })?;
-                // `type3_font` adds the font to `fonts` after the resources were copied above, so
-                // the page is handed the map again with it in.
-                res.set(b"Font".to_vec(), Object::Dict(fonts.clone()));
+                // `type3_font` added the font to `fonts` above; hand the page the map again with
+                // it in, or the content stream names a font the resources do not hold.
+                res.set(b"Font".to_vec(), Object::Dict(fonts));
                 let all = lines(t);
                 out.extend(format!("BT {cr} {cg} {cb} rg\n").bytes());
                 for (i, line) in all.iter().enumerate() {

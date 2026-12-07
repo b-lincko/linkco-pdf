@@ -322,7 +322,11 @@ fn prune_emptied(doc: &mut Document, stripped: &HashSet<ObjRef>) -> Result<(), O
             queue.push(p);
         }
     }
-    outline::unlink_items(doc, &orphans.into_iter().collect::<Vec<_>>())
+    // Only a write into the file can fail here, and `OrganizeError` already carries that.
+    outline::unlink_items(doc, &orphans.into_iter().collect::<Vec<_>>()).map_err(|e| match e {
+        outline::OutlineError::Cos(e) => OrganizeError::Cos(e),
+        other => OrganizeError::Invalid(other.to_string()),
+    })
 }
 
 /// True when a destination (an array, or a dictionary whose /D is one) opens one of the `gone` pages.

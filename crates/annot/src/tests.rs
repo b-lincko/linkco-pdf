@@ -246,9 +246,9 @@ fn a_comment_without_text_is_saved_without_contents() {
     assert_eq!(text(&saved[noted], b"Contents"), "hello");
 
     // The summary lists no text for the highlight either, so nothing else had to change.
-    let summaries = summaries(&doc);
-    assert!(summaries.iter().find(|s| s.index == plain).unwrap().contents.is_none());
-    assert_eq!(summaries.iter().find(|s| s.index == noted).unwrap().contents.as_deref(), Some("hello"));
+    let listed = summaries(&doc);
+    assert!(listed.iter().find(|s| s.index == plain).unwrap().contents.is_none());
+    assert_eq!(listed.iter().find(|s| s.index == noted).unwrap().contents.as_deref(), Some("hello"));
 
     // Clearing a comment's text removes the key, rather than writing an empty one.
     set_contents(&mut doc, 0, noted, "", &meta("h2")).unwrap();
