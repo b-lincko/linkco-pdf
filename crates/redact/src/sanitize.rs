@@ -272,7 +272,10 @@ fn page_thumbnails(doc: &Document) -> Vec<ObjRef> {
     let mut nodes: Vec<ObjRef> = tree.into_iter().collect();
     for num in doc.object_numbers() {
         let r = ObjRef::new(num, doc.generation(num));
-        let Some(d) = doc.get(r).as_dict() else { continue };
+        // Bound first: a `let ... else` drops its initializer's temporaries before the else block,
+        // so `d` cannot borrow `doc.get(r)` directly.
+        let obj = doc.get(r);
+        let Some(d) = obj.as_dict() else { continue };
         if d.name(b"Type") == Some(b"Page") && d.contains(b"Thumb") {
             found.insert(r);
         }
@@ -286,7 +289,8 @@ fn page_thumbnails(doc: &Document) -> Vec<ObjRef> {
             continue;
         }
         let entry = doc.get(node);
-        let Some(kids) = entry.as_dict().and_then(|d| d.get(b"Kids")) else { continue };
+        let entry_dict = entry.as_dict();
+        let Some(kids) = entry_dict.and_then(|d| d.get(b"Kids")) else { continue };
         // Bound, not chained: `resolve` hands back an owned value, and a chain would borrow a
         // temporary that is dropped before the loop body reads it.
         let kids = doc.resolve(kids);
