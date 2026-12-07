@@ -266,10 +266,10 @@ fn page_thumbnails(doc: &Document) -> Vec<ObjRef> {
         .filter(|p| p.dict.contains(b"Thumb") && matches!(p.dict.name(b"Type"), None | Some(b"Page")))
         .map(|p| p.obj)
         .collect();
-    // `doc.get` hands back an owned value, so it is held here rather than chained: a chain would
-    // borrow a temporary that is dropped before the dictionary is read.
-    let tree = doc.root().map(|r| doc.get(r));
-    let mut nodes: Vec<ObjRef> = tree.as_ref().and_then(|d| d.as_dict().and_then(|d| d.reference(b"Pages"))).into_iter().collect();
+    // The catalog's `/Pages`, through the owned-copy helper the rest of this file uses: the
+    // dictionary outlives this statement, so nothing here borrows a dropped temporary.
+    let tree = catalog(doc).and_then(|(_, c)| c.reference(b"Pages"));
+    let mut nodes: Vec<ObjRef> = tree.into_iter().collect();
     for num in doc.object_numbers() {
         let r = ObjRef::new(num, doc.generation(num));
         let Some(d) = doc.get(r).as_dict() else { continue };
