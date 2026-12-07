@@ -177,10 +177,18 @@ fn deleted_pages_are_not_kept_by_what_points_at_them() {
 #[test]
 fn deleting_a_page_drops_bookmarks_that_no_longer_lead_anywhere() {
     let mut doc = doc_a();
-    // A heading with two children: one to A3, one to A1.
+    // A heading with two children: one to A3, one to A1. `add_bookmark` always writes a
+    // destination, so the heading is made one by taking it away: a heading is an item with
+    // children and no destination of its own.
     let parent = add_bookmark(&mut doc, &[], 0, "Part", 0).unwrap();
     add_bookmark(&mut doc, &parent, 0, "To A3", 2).unwrap();
     add_bookmark(&mut doc, &parent, 1, "To A1", 0).unwrap();
+    let part_obj = bookmarks(&doc).into_iter().find(|b| b.title == "Part").unwrap().obj;
+    doc.update_dict(part_obj, |d| {
+        d.remove(b"Dest");
+        d.remove(b"A");
+    })
+    .unwrap();
     delete_pages(&mut doc, &[2]).unwrap();
     let out = full_roundtrip(&doc);
     let titles: Vec<String> = bookmarks(&out).into_iter().map(|b| b.title).collect();
@@ -199,6 +207,15 @@ fn bookmarks_emptied_by_a_delete_cascade_up() {
     let outer = add_bookmark(&mut doc, &[], 0, "Outer", 0).unwrap();
     let inner = add_bookmark(&mut doc, &outer, 0, "Inner", 0).unwrap();
     add_bookmark(&mut doc, &inner, 0, "Leaf", 2).unwrap();
+    // Outer and Inner are headings: `add_bookmark` gave both a destination, so it is taken away.
+    for title in ["Outer", "Inner"] {
+        let obj = bookmarks(&doc).into_iter().find(|b| b.title == title).unwrap().obj;
+        doc.update_dict(obj, |d| {
+            d.remove(b"Dest");
+            d.remove(b"A");
+        })
+        .unwrap();
+    }
     delete_pages(&mut doc, &[2]).unwrap();
     let out = full_roundtrip(&doc);
     assert!(bookmarks(&out).is_empty(), "{:?}", bookmarks(&out));

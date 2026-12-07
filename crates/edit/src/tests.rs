@@ -304,7 +304,9 @@ fn a_mixed_line_keeps_its_latin_in_the_standard_font() {
     let data = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
     // The Latin run is a WinAnsi string in the item's standard font, not a hex Type 3 string.
     assert!(data.contains("(Hello ) Tj"), "Latin stays in the standard font: {data}");
-    assert!(data.contains(" Tf <"), "the Cyrillic run is the substituted one: {data}");
+    // The Type 3 face is named `PCJp`, and its bytes are a literal string like the Latin run's.
+    assert!(data.contains("/PCJp "), "the Cyrillic run is set in the fallback face: {data}");
+    assert!(!data.contains("(Hello \u{41f}"), "the Latin run is not swallowed by the fallback: {data}");
 }
 
 /// The warning still fires for a character no face covers, rather than the text being saved as
@@ -595,10 +597,12 @@ fn added_to_unicode(doc: &Document, page: usize) -> Vec<(u32, char)> {
     let Object::Stream(st) = &*doc.get(item.obj) else { panic!("the item is a stream") };
     let data = String::from_utf8_lossy(&st.decoded().expect("the stream decodes")).into_owned();
     let name = data.split(" Tf").next().expect("a Tf").rsplit('/').next().expect("a font name").to_string();
-    let page = &pdfcraft_model::pages(doc)[page];
-    let resources = doc.resolve(page.dict.get(b"Resources").expect("resources"));
-    let fonts = resources.as_dict().expect("a dict").get(b"Font").map(|f| doc.resolve(f)).expect("fonts");
-    let font = doc.resolve(fonts.as_dict().expect("a dict").get(name.as_bytes()).expect("the item's font"));
+    // The Type 3 font is in the item's own resources: `draw` sets the map on the item's stream
+    // dict, which is what the annotation's appearance reads.
+    let res = st.dict.get(b"Resources").map(|r| doc.resolve(r)).expect("the item's resources");
+    let map = res.as_dict().expect("a dict").get(b"Font").map(|f| doc.resolve(f)).expect("a font map");
+    let fonts = map.as_dict().expect("a font map dict");
+    let font = doc.resolve(fonts.get(name.as_bytes()).expect("the item's font"));
     let tu = font.as_dict().expect("a font dict").get(b"ToUnicode").map(|t| doc.resolve(t)).expect("a /ToUnicode");
     let Object::Stream(cmap) = &*tu else { panic!("/ToUnicode is a stream") };
     let text = String::from_utf8_lossy(&cmap.decoded().expect("the CMap decodes")).into_owned();

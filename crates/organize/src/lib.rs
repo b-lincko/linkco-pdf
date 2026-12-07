@@ -326,7 +326,17 @@ fn prune_emptied(doc: &mut Document, stripped: &HashSet<ObjRef>) -> Result<(), O
     outline::unlink_items(doc, &orphans.into_iter().collect::<Vec<_>>()).map_err(|e| match e {
         outline::OutlineError::Cos(e) => OrganizeError::Cos(e),
         other => OrganizeError::Invalid(other.to_string()),
-    })
+    })?;
+    // An outline with no items left is removed from the catalog, rather than kept as an empty
+    // root: a reader with no outline tab should not be given one that lists nothing.
+    if outline::items(doc).is_empty()
+        && let Some(root) = doc.root()
+    {
+        doc.update_dict(root, |c| {
+            c.remove(b"Outlines");
+        })?;
+    }
+    Ok(())
 }
 
 /// True when a destination (an array, or a dictionary whose /D is one) opens one of the `gone` pages.
