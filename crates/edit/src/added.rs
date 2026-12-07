@@ -268,9 +268,7 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
         // Split on LF exactly as `draw` does, so the line break itself is never reported: it is
         // the one character that starts a line instead of being drawn. Everything else WinAnsi
         // cannot encode is, including a stray CR, which `draw` would put a `?` for.
-        return t.text.split('\n').find_map(|line| {
-            line.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !(wide && is_wide_fallback(*c)))
-        });
+        return t.text.split('\n').find_map(|line| line.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !(wide && is_wide_fallback(*c))));
     }
     // What `arabic_layout` leaves to the standard font, exactly as `draw_arabic` splits it.
     wrapped(t).into_iter().find_map(|(line, rtl)| {
@@ -294,7 +292,10 @@ fn is_wide_fallback(c: char) -> bool {
 fn needs_fallback(t: &AddedText) -> bool {
     // LF is not drawn, so it neither needs the fallback nor stops it: a Greek paragraph with a
     // line break is still set in the face.
-    t.text.chars().filter(|c| *c != '\n').any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && !is_arabic(c) && a_face_draws(t, c))
+    t.text
+        .chars()
+        .filter(|c| *c != '\n')
+        .any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && !is_arabic(c) && a_face_draws(t, c))
 }
 
 /// Whether one of the bundled faces in `t`'s style has a glyph for `c`.
