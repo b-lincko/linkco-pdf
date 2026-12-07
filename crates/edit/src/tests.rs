@@ -291,7 +291,12 @@ fn a_mixed_line_keeps_its_latin_in_the_standard_font() {
         return;
     }
     let mut doc = fixture();
-    let item = AddedText { rect: [72.0, 600.0, 400.0, 700.0], text: "Hello \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}".into(), size: 14.0, ..AddedText::default() };
+    let item = AddedText {
+        rect: [72.0, 600.0, 400.0, 700.0],
+        text: "Hello \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}".into(),
+        size: 14.0,
+        ..AddedText::default()
+    };
     add_content(&mut doc, 0, &Content::Text(item)).unwrap();
     let doc = reopen(&doc);
     let item = list_added(&doc).into_iter().find(|a| a.page == 0).unwrap();
@@ -591,7 +596,8 @@ fn added_to_unicode(doc: &Document, page: usize) -> Vec<(u32, char)> {
     let data = String::from_utf8_lossy(&st.decoded().expect("the stream decodes")).into_owned();
     let name = data.split(" Tf").next().expect("a Tf").rsplit('/').next().expect("a font name").to_string();
     let page = &pdfcraft_model::pages(doc)[page];
-    let fonts = doc.resolve(page.dict.get(b"Resources").expect("resources")).as_dict().expect("a dict").get(b"Font").map(|f| doc.resolve(f)).expect("fonts");
+    let resources = doc.resolve(page.dict.get(b"Resources").expect("resources"));
+    let fonts = resources.as_dict().expect("a dict").get(b"Font").map(|f| doc.resolve(f)).expect("fonts");
     let font = doc.resolve(fonts.as_dict().expect("a dict").get(name.as_bytes()).expect("the item's font"));
     let tu = font.as_dict().expect("a font dict").get(b"ToUnicode").map(|t| doc.resolve(t)).expect("a /ToUnicode");
     let Object::Stream(cmap) = &*tu else { panic!("/ToUnicode is a stream") };

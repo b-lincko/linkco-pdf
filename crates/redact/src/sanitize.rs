@@ -266,7 +266,9 @@ fn page_thumbnails(doc: &Document) -> Vec<ObjRef> {
         .filter(|p| p.dict.contains(b"Thumb") && matches!(p.dict.name(b"Type"), None | Some(b"Page")))
         .map(|p| p.obj)
         .collect();
-    let mut nodes: Vec<ObjRef> = doc.root().and_then(|r| doc.get(r).as_dict().and_then(|d| d.reference(b"Pages"))).into_iter().collect();
+    let root = doc.root();
+    let tree = root.and_then(|r| doc.get(r));
+    let mut nodes: Vec<ObjRef> = tree.and_then(|d| d.as_dict().and_then(|d| d.reference(b"Pages"))).into_iter().collect();
     for num in doc.object_numbers() {
         let r = ObjRef::new(num, doc.generation(num));
         let Some(d) = doc.get(r).as_dict() else { continue };
@@ -282,7 +284,10 @@ fn page_thumbnails(doc: &Document) -> Vec<ObjRef> {
         if !seen.insert(node) {
             continue;
         }
-        let Some(kids) = doc.get(node).as_dict().and_then(|d| d.get(b"Kids")) else { continue };
+        let entry = doc.get(node);
+        let Some(kids) = entry.as_dict().and_then(|d| d.get(b"Kids")) else { continue };
+        // Bound, not chained: `resolve` hands back an owned value, and a chain would borrow a
+        // temporary that is dropped before the loop body reads it.
         let kids = doc.resolve(kids);
         for kid in kids.as_array().into_iter().flatten().filter_map(Object::as_ref) {
             let child = doc.get(kid);

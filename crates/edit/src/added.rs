@@ -287,9 +287,7 @@ fn is_wide_fallback(c: char) -> bool {
 /// A character of `t` that only a fallback face can show: outside WinAnsiEncoding, not Arabic or
 /// Hebrew (those have their own shaped faces), and one the bundled faces cover.
 fn needs_fallback(t: &AddedText) -> bool {
-    t.text
-        .chars()
-        .any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && !c.is_control() && !is_arabic(c) && is_wide_fallback(c))
+    t.text.chars().any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && !c.is_control() && !is_arabic(c) && is_wide_fallback(c))
 }
 
 /// Whether one of the bundled faces in `t`'s style has a glyph for `c`.
@@ -676,11 +674,8 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
                     };
                     let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
                     let spaces = line.matches(' ').count();
-                    let tw = if t.align == Align::Justify && i + 1 < all.len() && spaces > 0 {
-                        ((r[2] - r[0]) - w).max(0.0) / spaces as f64
-                    } else {
-                        0.0
-                    };
+                    let tw =
+                        if t.align == Align::Justify && i + 1 < all.len() && spaces > 0 { ((r[2] - r[0]) - w).max(0.0) / spaces as f64 } else { 0.0 };
                     let mut pen = x0;
                     for (wide, run) in &runs {
                         out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(pen), n(y), n(tw)).bytes());
