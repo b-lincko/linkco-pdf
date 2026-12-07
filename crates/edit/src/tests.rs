@@ -423,7 +423,7 @@ fn added_text_can_be_drawn_in_a_font_the_page_already_has() {
     let mut doc2 = fixture();
     add_document_font(&mut doc2, 0, "DocFont", &[(0x0003, '\u{03b1}'), (0x0010, '\u{03b2}')]);
     let err = add_content(&mut doc2, 0, &Content::Text(no_space)).unwrap_err().to_string();
-    assert!(err.contains("U+0020"), "the unmapped space is named: {err}");
+    assert!(err.contains("U+0020") && err.contains("DocFont"), "the unmapped space and the font are named: {err}");
     // And the page did not gain a copy of the font: it is still the one resource.
     let page = &pdfcraft_model::pages(&doc)[0];
     let res = doc.resolve(page.dict.get(b"Resources").unwrap()).as_dict().cloned().unwrap();
@@ -438,13 +438,8 @@ fn added_text_can_be_drawn_in_a_font_the_page_already_has() {
 #[test]
 fn added_text_can_name_a_simple_font_the_page_already_has() {
     let mut doc = fixture();
-    let item = AddedText {
-        rect: [72.0, 600.0, 300.0, 700.0],
-        text: "Hello".into(),
-        size: 12.0,
-        font_resource: Some("F1".into()),
-        ..AddedText::default()
-    };
+    let item =
+        AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "Hello".into(), size: 12.0, font_resource: Some("F1".into()), ..AddedText::default() };
     add_content(&mut doc, 0, &Content::Text(item)).expect("the page's own standard face");
     let doc = reopen(&doc);
     let item = list_added(&doc).into_iter().find(|a| a.page == 0).unwrap();
@@ -495,7 +490,7 @@ fn a_document_font_that_cannot_encode_a_character_is_refused() {
         ..AddedText::default()
     };
     let err = add_content(&mut doc, 0, &Content::Text(item)).unwrap_err().to_string();
-    assert!(err.contains("U+4E2D"), "the character is named: {err}");
+    assert!(err.contains("U+4E2D") && err.contains("DocFont"), "the character and the font are named: {err}");
 }
 
 #[test]

@@ -334,7 +334,7 @@ fn draw_in_document_font(t: &AddedText, resource: &str, metrics: &pdfcraft_fonts
         // standard-face item refuses what WinAnsi lacks: a `?` in the file is worse than an error.
         let Some(bytes) = metrics.encode(line) else {
             let bad = line.chars().find(|c| metrics.encode(&c.to_string()).is_none()).unwrap_or('?');
-            return Err(crate::undrawable(bad));
+            return Err(crate::undrawable_in_font(resource, bad));
         };
         let w: f64 = metrics.codes(&bytes).into_iter().map(|(code, _)| metrics.width(code)).sum::<f64>() * t.size;
         let x = match t.align {
@@ -949,8 +949,12 @@ fn validate(doc: &Document, page: usize, c: &Content) -> Result<(), EditError> {
             // the test; everything else follows the standard-face rules (upstream #4978). Without
             // the Arabic face, `draw` decides for the Arabic letters themselves (#403): a new item
             // is refused with what's missing, and one that already holds Arabic stays movable.
+            if let (Some(resource), Some(c)) = (&t.font_resource, document_font_miss(doc, page, t)) {
+                return Err(crate::undrawable_in_font(resource, c));
+            }
             let undrawable = if t.font_resource.is_some() {
-                document_font_miss(doc, page, t)
+                // A named font was checked above, with its own message.
+                None
             } else if t.text.chars().any(shaped_arabic) && pdfcraft_fonts::document_arabic_font().is_none() {
                 t.text.split('\n').find_map(|line| line.chars().find(|c| !shaped_arabic(*c) && !pdfcraft_fonts::win_ansi_encodable(*c)))
             } else {

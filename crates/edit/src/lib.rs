@@ -393,6 +393,12 @@ pub(crate) fn undrawable(c: char) -> EditError {
     ))
 }
 
+/// A character the *named document font* cannot encode. A different cause from [`undrawable`]:
+/// the standard faces are not involved, so the message names the font instead of blaming them.
+pub(crate) fn undrawable_in_font(font: &str, c: char) -> EditError {
+    EditError::Invalid(format!("the font \"{font}\" has no character for \"{c}\" (U+{:04X})", u32::from(c)))
+}
+
 fn text_op(x: f64, y: f64, text: &str) -> Vec<u8> {
     let mut v = format!("1 0 0 1 {} {} Tm ", n(x), n(y)).into_bytes();
     v.extend(literal(&win_ansi(text)));
