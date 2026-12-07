@@ -262,13 +262,12 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
     let arabic = t.text.chars().any(is_arabic) && pdfcraft_fonts::document_arabic_font().is_some();
     if !arabic {
         // Drawn line by line in the item's standard font, or as the bundled faces' outlines when
-        // `draw` reaches for them (`\n` splits lines). Checked the same way, so the warning and
-        // what is saved agree.
-        let wide = pdfcraft_fonts::document_japanese_font().is_some();
-        // Split on LF exactly as `draw` does, so the line break itself is never reported: it is
-        // the one character that starts a line instead of being drawn. Everything else WinAnsi
-        // cannot encode is, including a stray CR, which `draw` would put a `?` for.
-        return t.text.split('\n').find_map(|line| line.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !(wide && is_wide_fallback(*c))));
+        // `draw` reaches for them. Split on LF exactly as `draw` does, so the line break itself is
+        // never reported: it is the one character that starts a line instead of being drawn.
+        // Everything else WinAnsi cannot encode is, including a stray CR, which `draw` would put
+        // a `?` for -- unless a bundled face draws it, which is the same test `draw` uses to
+        // reach for that face.
+        return t.text.split('\n').find_map(|line| line.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !drawn_by_fallback(t, *c)));
     }
     // What `arabic_layout` leaves to the standard font, exactly as `draw_arabic` splits it.
     wrapped(t).into_iter().find_map(|(line, rtl)| {
@@ -287,15 +286,19 @@ fn is_wide_fallback(c: char) -> bool {
     matches!(c as u32, 0x0370..=0x03FF | 0x0400..=0x052F | 0x1F00..=0x1FFF)
 }
 
-/// A character of `t` that only a fallback face can show: outside WinAnsiEncoding, not Arabic or
-/// Hebrew (those have their own shaped faces), and one the bundled faces cover.
+/// Whether `c` is drawn by a bundled face rather than the standard font, for this item's style.
+/// This is the one predicate behind both the warning and the drawing: they disagreed once, and a
+/// character in the wide range that no face covers was reported as drawable and then set as `?`.
+fn drawn_by_fallback(t: &AddedText, c: char) -> bool {
+    !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && a_face_draws(t, c)
+}
+
+/// A character of `t` that only a fallback face can show: outside WinAnsiEncoding, in the wide
+/// range, and one the bundled faces cover.
 fn needs_fallback(t: &AddedText) -> bool {
     // LF is not drawn, so it neither needs the fallback nor stops it: a Greek paragraph with a
     // line break is still set in the face.
-    t.text
-        .chars()
-        .filter(|c| *c != '\n')
-        .any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && !is_arabic(c) && a_face_draws(t, c))
+    t.text.chars().filter(|c| *c != '\n').any(|c| drawn_by_fallback(t, c))
 }
 
 /// Whether one of the bundled faces in `t`'s style has a glyph for `c`.

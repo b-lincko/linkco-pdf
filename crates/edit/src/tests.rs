@@ -320,6 +320,33 @@ fn added_text_no_face_draws_is_still_refused() {
     assert!(add_content(&mut doc, 0, &Content::Text(item)).is_err(), "it is refused, not saved as '?'");
 }
 
+/// A character inside the wide range that no bundled face covers is refused, not drawn as `?`.
+/// The warning and the drawing used to ask different questions -- "does any Japanese face exist"
+/// versus "does a face cover this character" -- so such a character passed the check and was then
+/// set in the standard font as a `?`. They now share one predicate.
+#[test]
+fn a_wide_character_no_face_covers_is_refused_rather_than_drawn_as_a_question_mark() {
+    if without_craft_fonts("a_wide_character_no_face_covers_is_refused_rather_than_drawn_as_a_question_mark") {
+        return;
+    }
+    let item = |text: &str| AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: text.into(), size: 14.0, ..AddedText::default() };
+    // Ask the faces themselves rather than assuming which characters they carry: a character in
+    // the wide range that no face has a glyph for, and its control that one does.
+    let faces = pdfcraft_fonts::document_japanese_fonts_for_style(false, false);
+    let has_glyph = |c: char| faces.iter().any(|f| pdfcraft_fonts::japanese_glyph_from(f, c).is_ok());
+    let wide = (0x1F00..=0x1FFFu32).filter_map(char::from_u32);
+    let (Some(covered), Some(hole)) = (wide.clone().find(|c| has_glyph(*c)), wide.clone().find(|c| !has_glyph(*c))) else {
+        eprintln!("the bundled faces either cover all of Greek Extended or none of it; nothing to compare");
+        return;
+    };
+    assert_eq!(first_undrawable(&item(&covered.to_string())), None, "a face draws U+{:04X}", u32::from(covered));
+    assert_eq!(first_undrawable(&item(&hole.to_string())), Some(hole), "no face draws U+{:04X}", u32::from(hole));
+    // And the document agrees: the uncovered one is refused rather than saved as '?'.
+    let mut doc = fixture();
+    let refused = add_content(&mut doc, 0, &Content::Text(item(&hole.to_string())));
+    assert!(refused.is_err(), "U+{:04X} is refused, not saved as '?'", u32::from(hole));
+}
+
 #[test]
 fn added_items_follow_the_page_user_unit() {
     let mut doc = fixture();
