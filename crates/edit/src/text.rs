@@ -821,7 +821,13 @@ fn fallback_face<'a>(faces: &[&'a CraftFont], chars: &[char], has_glyph: impl Fn
     faces.iter().copied().find(|face| chars.iter().all(|ch| has_glyph(face, *ch))).or_else(|| faces.first().copied())
 }
 
-pub(crate) fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, family: crate::added::Family, bold: bool) -> Result<Type3Fallback, EditError> {
+pub(crate) fn type3_font(
+    doc: &mut Document,
+    fonts_res: &mut Dict,
+    text: &str,
+    family: crate::added::Family,
+    bold: bool,
+) -> Result<Type3Fallback, EditError> {
     let faces = pdfcraft_fonts::document_japanese_fonts_for_style(family == crate::added::Family::Times, bold);
     let mut chars = Vec::new();
     for ch in text.chars() {
@@ -848,7 +854,8 @@ pub(crate) fn type3_font(doc: &mut Document, fonts_res: &mut Dict, text: &str, f
     );
     cmap.push_str(&format!("{} beginbfchar\n", chars.len()));
     for (i, ch) in chars.into_iter().enumerate() {
-        let code = u8::try_from(i + 1).map_err(|_| EditError::Invalid("the text has more unique characters than one fallback font can hold".into()))?;
+        let code =
+            u8::try_from(i + 1).map_err(|_| EditError::Invalid("the text has more unique characters than one fallback font can hold".into()))?;
         let glyph_name = format!("g{code:02X}");
         let (path, width) = type3_path(face, ch)?;
         let mut pd = Dict::new();

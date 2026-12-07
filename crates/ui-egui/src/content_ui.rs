@@ -451,7 +451,11 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> 
     if let Some(picked) = crate::comments::swatch_grid(ui, Some(c)) {
         s.color = picked;
     }
-    ui.label(egui::RichText::new(tl!("Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.")).small().color(t.text_faint));
+    ui.label(
+        egui::RichText::new(tl!("Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet."))
+            .small()
+            .color(t.text_faint),
+    );
     (s != *style).then_some(s)
 }
 
