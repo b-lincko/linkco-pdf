@@ -279,7 +279,7 @@ fn added_greek_and_cyrillic_are_drawn_and_read_back() {
         chars.sort_unstable();
         let mut want: Vec<char> = text.chars().collect();
         want.sort_unstable();
-        assert_eq!(chars, want, "every character maps back to itself");
+        assert_eq!(chars, want, "every character of {text:?} maps back to itself; the CMap read {chars:?}");
     }
 }
 
@@ -612,8 +612,12 @@ fn added_to_unicode(doc: &Document, page: usize) -> Vec<(u32, char)> {
     let tu = font.as_dict().expect("a font dict").get(b"ToUnicode").map(|t| doc.resolve(t)).expect("a /ToUnicode");
     let Object::Stream(cmap) = &*tu else { panic!("/ToUnicode is a stream") };
     let text = String::from_utf8_lossy(&cmap.decoded().expect("the CMap decodes")).into_owned();
-    // One `<CODE> <CHARACTER>` pair per line, as type3_font writes them.
-    text.lines()
+    // One `<CODE> <CHARACTER>` pair per line, as type3_font writes them. Only the `beginbfchar`
+    // block holds pairs: `begincodespacerange` is a range, not a mapping.
+    let start = text.find("beginbfchar").expect("a beginbfchar block") + "beginbfchar".len();
+    let end = start + text[start..].find("endbfchar").expect("an endbfchar");
+    text[start..end]
+        .lines()
         .filter(|l| l.starts_with('<') && l.contains("> <"))
         .map(|l| {
             let (code, ch) = l.split_once("> <").expect("a pair");
