@@ -699,7 +699,7 @@
 	Centre	中央揃え
 	Align right	右揃え
 	Justify	両端揃え
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	標準フォントを使用し、ギリシャ文字とキリル文字は同梱フォントで表示します。その他の文字体系にはまだ対応していません。
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	標準フォントを使用し、ギリシャ文字とキリル文字は同梱フォントで表示します。その他の文字体系にはまだ対応していません。
 	Edit image	画像を編集
 	Rotate counterclockwise	反時計回りに回転
 	Rotate clockwise	時計回りに回転

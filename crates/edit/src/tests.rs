@@ -597,9 +597,10 @@ fn added_to_unicode(doc: &Document, page: usize) -> Vec<(u32, char)> {
     let Object::Stream(st) = &*doc.get(item.obj) else { panic!("the item is a stream") };
     let data = String::from_utf8_lossy(&st.decoded().expect("the stream decodes")).into_owned();
     let name = data.split(" Tf").next().expect("a Tf").rsplit('/').next().expect("a font name").to_string();
-    // The Type 3 font is in the item's own resources: `draw` sets the map on the item's stream
-    // dict, which is what the annotation's appearance reads.
-    let res = st.dict.get(b"Resources").map(|r| doc.resolve(r)).expect("the item's resources");
+    // `draw` hands its fonts back to the caller, which merges them into the page's resources: the
+    // item's content stream is drawn as part of the page, so that is where its font lives.
+    let page_dict = doc.get(pdfcraft_model::pages(doc)[page].obj);
+    let res = page_dict.as_dict().and_then(|d| d.get(b"Resources")).map(|r| doc.resolve(r)).expect("the page's resources");
     let map = res.as_dict().expect("a dict").get(b"Font").map(|f| doc.resolve(f)).expect("a font map");
     let fonts = map.as_dict().expect("a font map dict");
     let font = doc.resolve(fonts.get(name.as_bytes()).expect("the item's font"));

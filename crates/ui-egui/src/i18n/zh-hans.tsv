@@ -391,7 +391,7 @@
 	Centre	居中
 	Align right	右对齐
 	Justify	两端对齐
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	标准字体，希腊文和西里尔文使用随附字体；其他文字尚不支持。
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	标准字体，希腊文和西里尔文使用随附字体；其他文字尚不支持。
 	Edit image	编辑图像
 	Rotate counterclockwise	逆时针旋转
 	Rotate clockwise	顺时针旋转

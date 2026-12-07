@@ -347,7 +347,7 @@
 	Centre	居中
 	Align right	右對齊
 	Justify	兩端對齊
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	標準字型，希臘文與西里爾文使用隨附字型；其他文字尚不支援。
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	標準字型，希臘文與西里爾文使用隨附字型；其他文字尚不支援。
 	Edit image	編輯圖片
 	Rotate counterclockwise	逆時針旋轉
 	Rotate clockwise	順時針旋轉

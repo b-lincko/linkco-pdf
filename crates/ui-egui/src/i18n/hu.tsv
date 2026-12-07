@@ -669,7 +669,7 @@
 	Centre	Középre
 	Align right	Jobbra igazítás
 	Justify	Sorkizárás
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Szabványos betűtípusok, a görög és cirill betűk a mellékelt betűtípusokból; más írásrendszerek még nem támogatottak.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Szabványos betűtípusok, a görög és cirill betűk a mellékelt betűtípusokból; más írásrendszerek még nem támogatottak.
 	Edit image	Kép szerkesztése
 	Rotate counterclockwise	Forgatás az óramutató járásával ellentétesen
 	Rotate clockwise	Forgatás az óramutató járásával megegyezően

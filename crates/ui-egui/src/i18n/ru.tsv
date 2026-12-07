@@ -693,7 +693,7 @@
 	Centre	По центру
 	Align right	Выровнять вправо
 	Justify	По ширине
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартные шрифты, греческий и кириллица — из встроенных шрифтов; другие письменности пока не поддерживаются.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Стандартные шрифты, греческий и кириллица — из встроенных шрифтов; другие письменности пока не поддерживаются.
 	Edit image	Редактировать изображение
 	Rotate counterclockwise	Повернуть против часовой стрелки
 	Rotate clockwise	Повернуть по часовой стрелке

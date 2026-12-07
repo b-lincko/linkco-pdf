@@ -265,10 +265,12 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
         // `draw` reaches for them (`\n` splits lines). Checked the same way, so the warning and
         // what is saved agree.
         let wide = pdfcraft_fonts::document_japanese_font().is_some();
-        // Control characters are not exempt: WinAnsi has no code point for `\r`, and the standard
-        // font would draw a `?` where one is left (a lone CR in a line, say). Exempting them was
-        // a regression in this port, caught by page_text_the_standard_fonts_cant_draw_is_refused.
-        return t.text.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !(wide && is_wide_fallback(*c)));
+        // Split on LF exactly as `draw` does, so the line break itself is never reported: it is
+        // the one character that starts a line instead of being drawn. Everything else WinAnsi
+        // cannot encode is, including a stray CR, which `draw` would put a `?` for.
+        return t.text.split('\n').find_map(|line| {
+            line.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !(wide && is_wide_fallback(*c)))
+        });
     }
     // What `arabic_layout` leaves to the standard font, exactly as `draw_arabic` splits it.
     wrapped(t).into_iter().find_map(|(line, rtl)| {
@@ -290,7 +292,9 @@ fn is_wide_fallback(c: char) -> bool {
 /// A character of `t` that only a fallback face can show: outside WinAnsiEncoding, not Arabic or
 /// Hebrew (those have their own shaped faces), and one the bundled faces cover.
 fn needs_fallback(t: &AddedText) -> bool {
-    t.text.chars().any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && !is_arabic(c) && a_face_draws(t, c))
+    // LF is not drawn, so it neither needs the fallback nor stops it: a Greek paragraph with a
+    // line break is still set in the face.
+    t.text.chars().filter(|c| *c != '\n').any(|c| !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && !is_arabic(c) && a_face_draws(t, c))
 }
 
 /// Whether one of the bundled faces in `t`'s style has a glyph for `c`.

@@ -699,7 +699,7 @@
 	Centre	توسيط
 	Align right	محاذاة لليمين
 	Justify	ضبط
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	خطوط قياسية، واليونانية والسيريلية من الخطوط المرفقة؛ الكتابات الأخرى غير مدعومة بعد.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	خطوط قياسية، واليونانية والسيريلية من الخطوط المرفقة؛ الكتابات الأخرى غير مدعومة بعد.
 	Edit image	تحرير الصورة
 	Rotate counterclockwise	تدوير عكس عقارب الساعة
 	Rotate clockwise	تدوير مع عقارب الساعة

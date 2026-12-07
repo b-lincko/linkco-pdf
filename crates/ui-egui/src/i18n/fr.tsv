@@ -672,7 +672,7 @@
 	Centre	Centrer
 	Align right	Aligner à droite
 	Justify	Justifier
-	Standard fonts, with Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Polices standard, avec le grec et le cyrillique issus des polices fournies ; les autres systèmes d'écriture ne sont pas encore pris en charge.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Polices standard, avec le grec et le cyrillique issus des polices fournies ; les autres systèmes d'écriture ne sont pas encore pris en charge.
 	Edit image	Modifier l'image
 	Rotate counterclockwise	Pivoter vers la gauche
 	Rotate clockwise	Pivoter vers la droite
