@@ -1948,7 +1948,7 @@ Two tests: the sanitize path (count 4, all thumbs gone, neither marker in a full
 `/Thumb` that is a collection field rather than a picture, which must survive. The second also pins
 the "nothing to remove" contract: `remove_hidden` returns `NothingToApply` rather than an empty Ok.
 
-Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558: the test job passes on Ubuntu with craft-fonts and on Windows, as do
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724: the test job passes on Ubuntu with craft-fonts and on Windows, as do
 Clippy, rustfmt and the wasm32 check, so the tests above ran and passed. The run as a whole is red
 because `Audit dependencies` fails on RUSTSEC-2026-0649 and -0650 (serde_json 1.0.151, published
 after main's last green run); this branch changes no dependency. Recorded as implemented, not
@@ -1957,7 +1957,7 @@ complete, until an audit-clean run exists.
 - Local evidence: crates/redact/src/tests.rs::sanitize_removes_page_thumbnails: PrivateData counts 4, all thumbnails and /PieceInfo go, neither thumbnail marker survives a full save, a rescan counts 0.
 - Local evidence: crates/redact/src/tests.rs::a_thumb_that_is_not_a_page_entry_is_left_alone: a collection schema's Thumb field is untouched and the call reports NothingToApply.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
-- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
 
 ### B057: A comment without text is saved without /Contents (REC-C01)
 
@@ -1982,12 +1982,12 @@ helper `text()` already returns "" for it, which is why nothing else had to move
 The new test covers both directions (created without text, and cleared after) and asserts the
 summary agrees, so a reader that lists comments sees the same thing as the file.
 
-Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558: the test job passes on Ubuntu with craft-fonts and on Windows (the one red
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724: the test job passes on Ubuntu with craft-fonts and on Windows (the one red
 job is the dependency audit, which B056's note explains).
 
 - Local evidence: crates/annot/src/tests.rs::a_comment_without_text_is_saved_without_contents: a textless highlight has no /Contents, a noted one keeps it, clearing removes it, and summaries agree.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
-- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
 
 ### B058: Drop bookmarks left pointing nowhere by a page delete (REC-P05)
 
@@ -2015,7 +2015,7 @@ empty and the catalog's `/Outlines` went with it. That is the fix, not a test be
 The cascade is linear: each item counts its remaining children and a removal notifies its one
 parent, so no walk is repeated per removal.
 
-Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558: the test job passes on Ubuntu with craft-fonts and on Windows. That run
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724: the test job passes on Ubuntu with craft-fonts and on Windows. That run
 also caught two defects here: the tests built their headings with `add_bookmark`, which always
 writes a destination, and an emptied outline root was left in the catalog. Both are fixed.
 
@@ -2024,7 +2024,7 @@ writes a destination, and an emptied outline root was left in the catalog. Both 
 - Local evidence: crates/organize/src/tests.rs::a_bookmark_without_a_destination_survives_an_unrelated_delete: a heading that never had one is left alone.
 - Local evidence: crates/organize/src/tests.rs::deleted_pages_are_not_kept_by_what_points_at_them: updated to the new behaviour -- the outline is empty and /Outlines is gone.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
-- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
 
 ### B059: Draw added Greek and Cyrillic text (REC-E03)
 
@@ -2067,14 +2067,22 @@ warning and its 15 translations now name the character and say it cannot be adde
 item. For a paragraph of Greek or Cyrillic that is not a real constraint; for a page of CJK it
 eventually would be, and that is a font-subsystem question, not this component's.
 
-Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558 on Ubuntu with craft-fonts, which is the run that counts: without
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724 on Ubuntu with craft-fonts, which is the run that counts: without
 `CRAFT_FONTS_DIR` these tests skip themselves, so a green Windows run does not exercise the drawing
 path on its own. That run caught four defects here: a CR exempted from the undrawable check, a wrong
 assertion about the Type 3 run, a font-map lookup on the wrong object, and a font name parsed from
 the colour operator's line.
 
+A second audit pass then found the worst of them, which no test had covered: the warning and the
+drawing asked different questions ("does any face exist" versus "does a face cover this character"),
+so a character in the wide range that no face covers passed the check and was then drawn as `?` --
+the exact failure the check exists to prevent. One predicate (`drawn_by_fallback`) now answers both,
+and it takes the item's style exactly as `type3_font` does. The regression test asks the faces which
+characters they carry rather than assuming, because the comment above the range asserted full
+coverage and that assertion was false.
+
 - Local evidence: crates/edit/src/tests.rs::added_greek_and_cyrillic_are_drawn_and_read_back: Greek and Cyrillic are accepted and every character maps back through the Type 3 /ToUnicode CMap.
 - Local evidence: crates/edit/src/tests.rs::a_mixed_line_keeps_its_latin_in_the_standard_font: the Latin run stays a WinAnsi string, only the Cyrillic run is substituted.
 - Local evidence: crates/edit/src/tests.rs::added_text_no_face_draws_is_still_refused: a character no face covers is reported and refused, not saved as '?'.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
-- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47807847558
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
