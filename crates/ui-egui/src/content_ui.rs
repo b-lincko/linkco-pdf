@@ -454,12 +454,18 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText, pag
         });
     });
     ui.horizontal(|ui| {
-        if ui.selectable_label(s.bold, egui::RichText::new("B").strong()).on_hover_text(tl!("Bold")).clicked() {
-            s.bold = !s.bold;
-        }
-        if ui.selectable_label(s.italic, egui::RichText::new("I").italics()).on_hover_text(tl!("Italic")).clicked() {
-            s.italic = !s.italic;
-        }
+        // A page font is one face, so there is no bold or italic of it to reach for: the drawing
+        // path uses the font as the page has it. Disabled rather than left looking live, because
+        // a control that quietly does nothing is worse than one that says so.
+        let one_face = named.is_some();
+        ui.add_enabled_ui(!one_face, |ui| {
+            if ui.selectable_label(s.bold, egui::RichText::new("B").strong()).on_hover_text(tl!("Bold")).clicked() {
+                s.bold = !s.bold;
+            }
+            if ui.selectable_label(s.italic, egui::RichText::new("I").italics()).on_hover_text(tl!("Italic")).clicked() {
+                s.italic = !s.italic;
+            }
+        });
         ui.separator();
         for (a, icon, tip) in [
             (TextAlign::Left, "align-left", tl!("Align left")),

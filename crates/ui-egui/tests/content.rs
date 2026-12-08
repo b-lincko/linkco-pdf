@@ -3,7 +3,7 @@
 
 use egui::Pos2;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use pdfcraft_ui_egui::{PdfCraftApp, QuickTool};
 
 fn harness() -> Harness<'static, PdfCraftApp> {
@@ -244,6 +244,10 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
 
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
     assert_eq!(t.font_resource.as_deref(), Some(page_font.as_str()), "the item is set in the page's font");
+    // A page font is one face: there is no bold or italic of it, and the drawing path ignores
+    // both, so the buttons say so instead of quietly doing nothing.
+    assert!(h.get_by_label("B").accesskit_node().is_disabled(), "bold is not offered for a page font");
+    assert!(h.get_by_label("I").accesskit_node().is_disabled(), "italic is not offered for a page font");
 
     // And back to a standard face clears the name, so the standard-face rules apply again.
     open_font_list(&mut h);
@@ -252,6 +256,7 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
     assert_eq!(t.font_resource, None, "a standard face no longer names a page font");
     assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
+    assert!(!h.get_by_label("B").accesskit_node().is_disabled(), "bold works again with a standard face");
 }
 
 /// Open the Format-text font list. A combo box's closed trigger carries the selected text as its
