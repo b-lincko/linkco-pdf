@@ -257,10 +257,6 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
 /// Open the Format-text font list. The combo box now starts on the page's own font rather than a
 /// standard one, so the trigger is addressed by value.
 fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
-    // Scoped: clicking needs the harness mutably, so the node is not held across `run_steps`.
-    {
-        let mut trigger = h.query_all_by_value("Helvetica").next().expect("the font list");
-        trigger.click();
-    }
+    h.query_all_by_value("Helvetica").next().expect("the font list").click();
     h.run_steps(2);
 }
