@@ -2148,4 +2148,4 @@ of a build without the `craft-fonts` feature.
 - Local evidence: crates/edit/src/tests.rs::page_font_names_lists_what_the_page_already_embeds: F1, then DocFont and F1.
 - Local evidence: crates/ui-egui/tests/content.rs::the_format_panel_offers_the_fonts_the_page_already_has: the picker lists the page's /Helv, choosing it sets /FontResource, and choosing Times clears it.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
-- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47837341649
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/48029333224

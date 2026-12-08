@@ -1782,4 +1782,4 @@ local_evidence = [
   "docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass",
 ]
 ci = "partial"
-ci_run_urls = ["https://github.com/b-lincko/linkco-pdf/actions/runs/47837341649"]
+ci_run_urls = ["https://github.com/b-lincko/linkco-pdf/actions/runs/48029333224"]
