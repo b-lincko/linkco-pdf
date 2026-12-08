@@ -255,36 +255,16 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
     assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
 }
 
-/// Open the Format-text font list. The box starts on the item's font (a standard face until the
-/// page font is chosen, then the page font), so the trigger is found by its id salt, which does
-/// not change with the selection.
+/// Open the Format-text font list. Its closed form shows the item's current font -- the page font
+/// once one is chosen, the family's name until then -- so the trigger is found by that label,
+/// which is what the box actually displays.
 fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
-    h.get_by_label("font-family").click();
+    let (page, index) = h.state().views[0].content.selected.expect("an item is selected");
+    let doc = h.state().session.get(h.state().views[0].id).expect("open");
+    let item = doc.added.iter().filter(|a| a.page == page).nth(index).expect("the item");
+    let pdfcraft_engine::AddedContent::Text(t) = &item.content else { panic!("text") };
+    let showing = t.font_resource.clone().unwrap_or_else(|| t.family.label().to_string());
+    // Closed, so exactly one node carries this label: the trigger.
+    h.get_by_label(&showing).click();
     h.run_steps(2);
-}
-
-#[test]
-fn probe_font_combo() {
-    use egui_kittest::kittest::NodeT;
-    let mut h = harness();
-    assert!(h.state_mut().execute("edit.text"));
-    h.run_steps(2);
-    let p = at(&h, 40.0, 300.0);
-    click(&mut h, p);
-    h.event(egui::Event::Text("Reviewed".into()));
-    h.run_steps(2);
-    h.get_by_label("Done adding text").click();
-    h.run_steps(4);
-    let mut out = Vec::new();
-    for label in ["font-family", "FONT FAMILY", "Font family", "Helvetica", "Times", "Courier"] {
-        let n = h.query_all_by_label(label).count();
-        out.push(format!("{label:?}: {n}"));
-    }
-    // Every node whose accesskit role is a popup/combo, with its label.
-    for label in ["Helvetica", "font-family", "FONT FAMILY"] {
-        if let Some(node) = h.query_all_by_label(label).next() {
-            out.push(format!("{label:?} role={:?} label={:?}", node.accesskit_node().role(), node.accesskit_node().label()));
-        }
-    }
-    panic!("PROBE {out:?}");
 }
