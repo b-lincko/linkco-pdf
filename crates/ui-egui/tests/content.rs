@@ -262,3 +262,32 @@ fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
     h.get_by_label("font-family").click();
     h.run_steps(2);
 }
+
+#[test]
+fn dump_panel_nodes() {
+    let mut h = harness();
+    assert!(h.state_mut().execute("edit.text"));
+    h.run_steps(2);
+    let p = at(&h, 40.0, 300.0);
+    click(&mut h, p);
+    h.event(egui::Event::Text("Reviewed".into()));
+    h.run_steps(2);
+    h.get_by_label("Done adding text").click();
+    h.run_steps(4);
+    let mut out = Vec::new();
+    let root = h.node();
+    walk(&root, 0, &mut out);
+    panic!("TREE\n{}", out.join("\n"));
+}
+
+fn walk(n: &egui_kittest::Node<'_>, depth: usize, out: &mut Vec<String>) {
+    let a = n.accesskit_node();
+    let role = a.role();
+    let label = a.label().unwrap_or_default();
+    if !label.is_empty() || depth < 3 {
+        out.push(format!("{}{:?} {:?}", "  ".repeat(depth), role, label));
+    }
+    for c in n.children() {
+        walk(&c, depth + 1, out);
+    }
+}
