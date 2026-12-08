@@ -237,10 +237,9 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
     let page_font = fonts.first().expect("the page holds the face the added text was drawn in").clone();
 
     // The font list is the standard three plus the page's own, and the page's font is selectable
-    // by its resource name. Queried by value, not label: the closed combo box shows the chosen
-    // font's name too, so a label lookup would match the button and the box.
+    // by its resource name.
     open_font_list(&mut h);
-    h.query_all_by_value(&page_font).next().expect("the page's font is on offer").click();
+    h.get_by_label(&page_font).click();
     h.run_steps(4);
 
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
@@ -248,23 +247,22 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
 
     // And back to a standard face clears the name, so the standard-face rules apply again.
     open_font_list(&mut h);
-    h.query_all_by_value("Times").next().expect("a standard face is on offer").click();
+    h.get_by_label("Times").click();
     h.run_steps(4);
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
     assert_eq!(t.font_resource, None, "a standard face no longer names a page font");
     assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
 }
 
-/// Open the Format-text font list. Its closed form shows the item's current font -- the page font
-/// once one is chosen, the family's name until then -- so the trigger is found by that label,
-/// which is what the box actually displays.
+/// Open the Format-text font list. A combo box's closed trigger carries the selected text as its
+/// **value**, not its label (the same way the Number pages style menu is opened); the entries in
+/// the open list are labels.
 fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
     let (page, index) = h.state().views[0].content.selected.expect("an item is selected");
     let doc = h.state().session.get(h.state().views[0].id).expect("open");
     let item = doc.added.iter().filter(|a| a.page == page).nth(index).expect("the item");
     let pdfcraft_engine::AddedContent::Text(t) = &item.content else { panic!("text") };
     let showing = t.font_resource.clone().unwrap_or_else(|| t.family.label().to_string());
-    // Closed, so exactly one node carries this label: the trigger.
-    h.get_by_label(&showing).click();
+    h.get_by_value(&showing).click();
     h.run_steps(2);
 }
