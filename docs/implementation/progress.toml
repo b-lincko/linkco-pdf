@@ -1761,6 +1761,12 @@ the list follows the document. An earlier revision of this note said a picker wo
 because the app holds document bytes; that was wrong: `Editor` keeps a live
 `pdfcraft_cos::Document`, and `list_added` already reads it on every edit. No cache was needed.
 
+Auditing the picker found a control that lied. `draw_in_document_font` uses the item's size, colour
+and alignment, but bold and italic belong to a standard face: a document font resource is one face,
+and there is no bold `/F1` to reach for. With a page font chosen, B and I were live and did
+nothing -- worse than before the picker existed, because it was now one click away. They are
+disabled while a page font is named, and the UI test asserts it both ways.
+
 CI: ubuntu and windows tests pass, the wasm32 check passes, and rustfmt is clean. The dependency
 audit is red on RUSTSEC-2026-0649 and RUSTSEC-2026-0650, both in `serde_json 1.0.151`, which the
 workspace pins as `"1"`: they were published after main was last green, so they are not caused by
