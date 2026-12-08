@@ -422,23 +422,24 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText, pag
     ui.horizontal(|ui| {
         // The page's own fonts come first: for an item that must stay in one of them, the
         // standard three are the wrong list to be picking from.
-        let named = s.font_resource.as_ref().filter(|r| page_fonts.iter().any(|f| f == *r));
-        let label = named.map_or_else(|| s.family.label().to_string(), |r| r.clone());
+        //
+        // The selection is cloned rather than borrowed: the closure below writes `s`, and a
+        // borrow of `s.font_resource` living across it would be a mutable/immutable conflict.
+        let named = s.font_resource.clone().filter(|r| page_fonts.contains(r));
+        let label = named.clone().unwrap_or_else(|| s.family.label().to_string());
         egui::ComboBox::from_id_salt("font-family").selected_text(label).width(110.0).show_ui(ui, |ui| {
             if !page_fonts.is_empty() {
                 for r in page_fonts {
                     // Choosing a document font sets the resource name; the family stays as it is,
                     // because it is not used while a resource is named.
-                    let picked = ui.selectable_label(named == Some(r), r).clicked();
-                    if picked {
+                    if ui.selectable_label(named.as_deref() == Some(r.as_str()), r).clicked() {
                         s.font_resource = Some(r.clone());
                     }
                 }
                 ui.separator();
             }
             for f in [FontFamily::Helvetica, FontFamily::Times, FontFamily::Courier] {
-                let picked = ui.selectable_label(named.is_none() && s.family == f, f.label()).clicked();
-                if picked {
+                if ui.selectable_label(named.is_none() && s.family == f, f.label()).clicked() {
                     // Back to a standard face: the item no longer names a document font.
                     s.family = f;
                     s.font_resource = None;
