@@ -412,11 +412,11 @@ complete: 58, implemented: 5, in_progress: 7, pending: 321
 
 ## Advanced (210 records)
 
-pending: 210
+implemented: 1, pending: 209
 
 | ID | TODO | Priority | Status | Related tasks |
 |---|---|---|---|---|
-| GAP-form.js-host | [ ] JavaScript engine with the Acrobat object model subset | P0 | pending | REC-F10 |
+| GAP-form.js-host | [ ] JavaScript engine with the Acrobat object model subset | P0 | implemented | REC-F10 |
 | REC-H11 | [ ] Version history and optimistic concurrency for shared files | P0 | pending | '- |
 | GAP-a11y.autotag | [ ] Automatically tag a document | P1 | pending | REC-A04 |
 | GAP-a11y.autotag-fields | [ ] Autotag form fields | P1 | pending | REC-A04 |
