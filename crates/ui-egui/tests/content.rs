@@ -226,7 +226,9 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
 
     assert!(h.state_mut().execute("edit.text"));
     h.run_steps(2);
-    click(&mut h, at(&h, 40.0, 300.0));
+    // Computed before the mutable borrow `click` takes: `at` reads the harness.
+    let p = at(&h, 40.0, 300.0);
+    click(&mut h, p);
     h.event(egui::Event::Text("Reviewed".into()));
     h.run_steps(2);
     h.get_by_label("Done adding text").click();
@@ -234,21 +236,31 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
     assert_eq!(h.state().views[0].content.selected, Some((0, 0)), "the new text is selected");
 
     // The font list is the standard three plus the page's own, and the page's font is selectable
-    // by its resource name.
-    h.get_by_label("Helvetica").click();
-    h.run_steps(2);
-    h.get_by_label("Helv").click();
+    // by its resource name. Queried by value, not label: the closed combo box shows the chosen
+    // font's name too, so a label lookup would match the button and the box.
+    open_font_list(&mut h);
+    h.query_all_by_value("Helv").next().expect("the page's font is on offer").click();
     h.run_steps(4);
 
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
     assert_eq!(t.font_resource.as_deref(), Some("Helv"), "the item is set in the page's font");
 
     // And back to a standard face clears the name, so the standard-face rules apply again.
-    h.get_by_label("Helv").click();
-    h.run_steps(2);
-    h.get_by_label("Times").click();
+    open_font_list(&mut h);
+    h.query_all_by_value("Times").next().expect("a standard face is on offer").click();
     h.run_steps(4);
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
     assert_eq!(t.font_resource, None, "a standard face no longer names a page font");
     assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
+}
+
+/// Open the Format-text font list. The combo box now starts on the page's own font rather than a
+/// standard one, so the trigger is addressed by value.
+fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
+    // Scoped: clicking needs the harness mutably, so the node is not held across `run_steps`.
+    {
+        let mut trigger = h.query_all_by_value("Helvetica").next().expect("the font list");
+        trigger.click();
+    }
+    h.run_steps(2);
 }
