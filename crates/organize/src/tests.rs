@@ -150,9 +150,11 @@ fn deleted_pages_are_not_kept_by_what_points_at_them() {
     delete_pages(&mut doc, &[1, 2]).unwrap();
     let out = full_roundtrip(&doc);
     assert_eq!(labels(&out), ["A1"]);
-    // The bookmark and A1's link now go nowhere instead of to a missing page.
-    let mark = out.get(bookmarks(&out)[0].obj).as_dict().cloned().unwrap();
-    assert!(!mark.contains(b"Dest") && !mark.contains(b"A"), "{mark:?}");
+    // The bookmark that only went to a deleted page is gone with it, rather than left in the
+    // outline pointing nowhere (#2902). A1's link stays but loses its destination.
+    assert!(bookmarks(&out).is_empty(), "{:?}", bookmarks(&out));
+    let cat = out.get(out.root().unwrap()).as_dict().cloned().unwrap();
+    assert!(!cat.contains(b"Outlines"), "an emptied outline goes too");
     let link = &annots(&out, 0)[0];
     assert!(!link.contains(b"A") && !link.contains(b"Dest"), "{link:?}");
     let mut page_objects = 0;
@@ -168,6 +170,77 @@ fn deleted_pages_are_not_kept_by_what_points_at_them() {
     let cat = out.get(out.root().unwrap()).as_dict().cloned().unwrap();
     let form = out.resolve(cat.get(b"AcroForm").unwrap());
     assert_eq!(form.as_dict().and_then(|f| f.get(b"Fields")).and_then(Object::as_array).map(Vec::len), Some(0), "the field went with its page");
+}
+
+/// #2902: a bookmark whose page is deleted is taken out of the outline, not left with its
+/// destination stripped. One with surviving children stays as the heading for them.
+#[test]
+fn deleting_a_page_drops_bookmarks_that_no_longer_lead_anywhere() {
+    let mut doc = doc_a();
+    // A heading with two children: one to A3, one to A1. `add_bookmark` always writes a
+    // destination, so the heading is made one by taking it away: a heading is an item with
+    // children and no destination of its own.
+    let parent = add_bookmark(&mut doc, &[], 0, "Part", 0).unwrap();
+    add_bookmark(&mut doc, &parent, 0, "To A3", 2).unwrap();
+    add_bookmark(&mut doc, &parent, 1, "To A1", 0).unwrap();
+    let part_obj = bookmarks(&doc).into_iter().find(|b| b.title == "Part").unwrap().obj;
+    doc.update_dict(part_obj, |d| {
+        d.remove(b"Dest");
+        d.remove(b"A");
+    })
+    .unwrap();
+    delete_pages(&mut doc, &[2]).unwrap();
+    let out = full_roundtrip(&doc);
+    let titles: Vec<String> = bookmarks(&out).into_iter().map(|b| b.title).collect();
+    assert_eq!(titles, ["Part", "To A1"], "the heading kept its surviving child");
+    let part = bookmarks(&out).into_iter().find(|b| b.title == "Part").unwrap();
+    let d = out.get(part.obj).as_dict().cloned().unwrap();
+    assert!(!d.contains(b"Dest") && !d.contains(b"A"), "a heading never had a destination");
+    assert_eq!(d.int(b"Count"), Some(1), "one visible child");
+}
+
+/// The cascade runs up: a heading whose children all go with the deleted page goes too, and so
+/// does a heading above that one.
+#[test]
+fn bookmarks_emptied_by_a_delete_cascade_up() {
+    let mut doc = doc_a();
+    let outer = add_bookmark(&mut doc, &[], 0, "Outer", 0).unwrap();
+    let inner = add_bookmark(&mut doc, &outer, 0, "Inner", 0).unwrap();
+    add_bookmark(&mut doc, &inner, 0, "Leaf", 2).unwrap();
+    // Outer and Inner are headings: `add_bookmark` gave both a destination, so it is taken away.
+    for title in ["Outer", "Inner"] {
+        let obj = bookmarks(&doc).into_iter().find(|b| b.title == title).unwrap().obj;
+        doc.update_dict(obj, |d| {
+            d.remove(b"Dest");
+            d.remove(b"A");
+        })
+        .unwrap();
+    }
+    delete_pages(&mut doc, &[2]).unwrap();
+    let out = full_roundtrip(&doc);
+    assert!(bookmarks(&out).is_empty(), "{:?}", bookmarks(&out));
+}
+
+/// A bookmark that never had a destination is not swept by deleting a page: only the items that
+/// lost their destination here start the cascade.
+#[test]
+fn a_bookmark_without_a_destination_survives_an_unrelated_delete() {
+    let mut doc = doc_a();
+    let heading = add_bookmark(&mut doc, &[], 0, "Empty heading", 0).unwrap();
+    let obj = bookmarks(&doc).into_iter().find(|b| b.title == "Empty heading").unwrap().obj;
+    // A heading that goes nowhere -- the shape a kept heading has once its destination is gone.
+    doc.update_dict(obj, |d| {
+        d.remove(b"Dest");
+        d.remove(b"A");
+    })
+    .unwrap();
+    assert_eq!(heading, vec![0]);
+    let to_a3 = add_bookmark(&mut doc, &[], 1, "To A3", 2).unwrap();
+    assert_eq!(to_a3, vec![1]);
+    delete_pages(&mut doc, &[2]).unwrap();
+    let out = full_roundtrip(&doc);
+    let titles: Vec<String> = bookmarks(&out).into_iter().map(|b| b.title).collect();
+    assert_eq!(titles, ["Empty heading"], "it was not emptied by this delete");
 }
 
 #[test]

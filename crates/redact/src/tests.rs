@@ -165,6 +165,49 @@ fn a_redacted_page_keeps_no_picture_or_private_copy_of_itself() {
     assert!(!content(&reopened, 0).contains("1234"));
 }
 
+/// #6749: Sanitize is the path with no marks at all -- nothing was redacted, so the redaction
+/// pass never runs and never takes the thumbnail with it. A sanitized file that still showed the
+/// page as it was before would defeat the point of sanitizing.
+#[test]
+fn sanitize_removes_page_thumbnails() {
+    use crate::sanitize::{Hidden, remove_hidden, scan};
+    let mut doc = pdf_with_page_copies();
+    let counts: std::collections::HashMap<Hidden, usize> = scan(&doc).into_iter().collect();
+    assert_eq!(counts[&Hidden::PrivateData], 4, "two /PieceInfo and two /Thumb");
+    let done = remove_hidden(&mut doc, &[Hidden::PrivateData]).unwrap();
+    assert_eq!(done, [(Hidden::PrivateData, 4)]);
+    for p in pdfcraft_model::pages(&doc) {
+        assert!(!p.dict.contains(b"Thumb"), "every page's thumbnail goes");
+        assert!(!p.dict.contains(b"PieceInfo"));
+    }
+    // The thumbnail objects are unreachable, so a full save writes neither marker.
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    for marker in [b"OLDTHUMB1".as_slice(), b"KEEPTHUMB2".as_slice()] {
+        assert!(!bytes.windows(marker.len()).any(|w| w == marker), "{:?} is still in the file", String::from_utf8_lossy(marker));
+    }
+    let after: std::collections::HashMap<Hidden, usize> = scan(&reopen(&doc)).into_iter().collect();
+    assert_eq!(after[&Hidden::PrivateData], 0);
+}
+
+/// `/Thumb` is a page's entry. Elsewhere it can be a name a producer chose -- a collection item's
+/// field, say -- and sweeping every key of that name would delete data that is not a picture.
+#[test]
+fn a_thumb_that_is_not_a_page_entry_is_left_alone() {
+    use crate::sanitize::{Hidden, remove_hidden};
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R /Collection 4 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 5 0 R >>".to_vec(),
+        // A collection's schema: a field whose name is Thumb, not a picture of anything.
+        b"<< /Type /Collection /Schema << /Thumb << /Subtype /S /N (Thumbnail) >> >> >>".to_vec(),
+        stream("", b"BT ET"),
+    ]);
+    // Nothing counted, so nothing to remove: the call reports that rather than touching anything.
+    assert!(matches!(remove_hidden(&mut doc, &[Hidden::PrivateData]), Err(crate::RedactError::NothingToApply)));
+    let root = doc.root().unwrap();
+    assert!(doc.get(root).as_dict().unwrap().contains(b"Collection"), "the schema is untouched");
+}
+
 #[test]
 fn a_page_without_marks_keeps_its_thumbnail_and_private_data() {
     // The removal is per redacted page, not a document-wide sweep: marking page 0 must not

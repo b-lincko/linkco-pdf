@@ -99,6 +99,12 @@ pub struct AddedText {
     pub size: f64,
     pub color: [f64; 3],
     pub align: Align,
+    /// The name of a font resource on the page this item is drawn in, when it is drawn in one the
+    /// document already embeds rather than in a standard face (upstream #4978). `None` is the
+    /// standard-face path; `Some(name)` is resolved in the page's `/Font` resources, so an item
+    /// keeps the document's own font -- and can add Cyrillic or CJK text the page already carries
+    /// without embedding anything new.
+    pub font_resource: Option<String>,
 }
 
 impl Default for AddedText {
@@ -112,6 +118,7 @@ impl Default for AddedText {
             size: 12.0,
             color: [0.0; 3],
             align: Align::Left,
+            font_resource: None,
         }
     }
 }
@@ -249,18 +256,25 @@ fn is_arabic(c: char) -> bool {
     matches!(u32::from(c), 0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFC)
 }
 
-/// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and not drawn
-/// with the craft-fonts Arabic face (#125), or Arabic that the face can't draw (or that has no
-/// face to draw it). Page-content tools refuse such text; the Add-text editor keeps it open.
+/// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and outside
+/// everything this build can draw. Three things can draw such text: the craft-fonts Arabic face
+/// (#125), that face's shaping of mixed Arabic/Latin runs, and the bundled Japanese faces, which
+/// carry Greek and Cyrillic (`proportional` respaces exactly that range). Page-content tools
+/// refuse text left over; the Add-text editor keeps it open while it is being typed.
 pub fn first_undrawable(t: &AddedText) -> Option<char> {
-    // Arabic that nothing can draw: there's no face, or the face lacks it.
+    // Arabic that nothing can draw: there's no face, or the face lacks the character.
     if let Some(c) = t.text.chars().find(|c| shaped_arabic(*c) && !pdfcraft_fonts::arabic_has(*c)) {
         return Some(c);
     }
-    if pdfcraft_fonts::document_arabic_font().is_none() || !t.text.chars().any(is_arabic) {
-        // Drawn line by line in the item's standard font (`\n` splits lines). Without the face
-        // that is also how `draw` redraws an existing item, so it's checked that way.
-        return t.text.split('\n').find_map(pdfcraft_fonts::first_non_win_ansi);
+    let arabic = t.text.chars().any(is_arabic) && pdfcraft_fonts::document_arabic_font().is_some();
+    if !arabic {
+        // Drawn line by line in the item's standard font, or as the bundled faces' outlines when
+        // `draw` reaches for them. Split on LF exactly as `draw` does, so the line break itself is
+        // never reported: it is the one character that starts a line instead of being drawn.
+        // Everything else WinAnsi cannot encode is, including a stray CR, which `draw` would put
+        // a `?` for -- unless a bundled face draws it, which is the same test `draw` uses to
+        // reach for that face.
+        return t.text.split('\n').find_map(|line| line.chars().find(|c| !pdfcraft_fonts::win_ansi_encodable(*c) && !drawn_by_fallback(t, *c)));
     }
     // What `arabic_layout` leaves to the standard font, exactly as `draw_arabic` splits it.
     wrapped(t).into_iter().find_map(|(line, rtl)| {
@@ -270,6 +284,90 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
             Piece::Arabic(_) => None,
         })
     })
+}
+
+/// The range the bundled Japanese faces are consulted for: Greek, Cyrillic and Greek Extended.
+/// `proportional` respaces exactly this range, and the faces draw most of it -- they were simply
+/// never consulted for added text. "Most" is meant: coverage varies between the faces and within
+/// Greek Extended, which is why whether a character is drawable is a per-character question asked
+/// of the faces (see `drawn_by_fallback`), not a range check.
+fn is_wide_fallback(c: char) -> bool {
+    matches!(c as u32, 0x0370..=0x03FF | 0x0400..=0x052F | 0x1F00..=0x1FFF)
+}
+
+/// Whether `c` is drawn by a bundled face rather than the standard font, for this item's style.
+/// This is the one predicate behind both the warning and the drawing: they disagreed once, and a
+/// character in the wide range that no face covers was reported as drawable and then set as `?`.
+fn drawn_by_fallback(t: &AddedText, c: char) -> bool {
+    !pdfcraft_fonts::win_ansi_encodable(c) && is_wide_fallback(c) && a_face_draws(t, c)
+}
+
+/// A character of `t` that only a fallback face can show: outside WinAnsiEncoding, in the wide
+/// range, and one the bundled faces cover.
+fn needs_fallback(t: &AddedText) -> bool {
+    // LF is not drawn, so it neither needs the fallback nor stops it: a Greek paragraph with a
+    // line break is still set in the face.
+    t.text.chars().filter(|c| *c != '\n').any(|c| drawn_by_fallback(t, c))
+}
+
+/// Whether one of the bundled faces in `t`'s style has a glyph for `c`.
+fn a_face_draws(t: &AddedText, c: char) -> bool {
+    pdfcraft_fonts::document_japanese_fonts_for_style(t.family == Family::Times, t.bold)
+        .iter()
+        .any(|f| pdfcraft_fonts::japanese_glyph_from(f, c).is_ok())
+}
+
+/// Draw `t` in a font the page already embeds, given that font's `metrics`.
+///
+/// The font supplies the codes and the advances, so the text is written as hex in that font's own
+/// encoding and the wrap and the alignment use its real widths -- a document font is the only
+/// thing that knows how wide its glyphs are. Nothing is added to the page: the caller names a
+/// resource that is already in `/Font`, which is why this path can show a script no standard face
+/// covers without embedding anything.
+fn draw_in_document_font(t: &AddedText, resource: &str, metrics: &pdfcraft_fonts::pdf::Metrics, out: &mut Vec<u8>) -> Result<(), EditError> {
+    let [cr, cg, cb] = t.color.map(|v| v.clamp(0.0, 1.0));
+    let r = text_rect(t);
+    out.extend(format!("BT {cr} {cg} {cb} rg /{resource} {} Tf\n", n(t.size)).bytes());
+    let all = lines(t);
+    for (i, line) in all.iter().enumerate() {
+        // A line the font cannot encode at all is refused with the character named, exactly as a
+        // standard-face item refuses what WinAnsi lacks: a `?` in the file is worse than an error.
+        let Some(bytes) = metrics.encode(line) else {
+            let bad = line.chars().find(|c| metrics.encode(&c.to_string()).is_none()).unwrap_or('?');
+            return Err(crate::undrawable_in_font(resource, bad));
+        };
+        let w: f64 = metrics.codes(&bytes).into_iter().map(|(code, _)| metrics.width(code)).sum::<f64>() * t.size;
+        let x = match t.align {
+            Align::Left | Align::Justify => r[0],
+            Align::Center => r[0] + ((r[2] - r[0]) - w) / 2.0,
+            Align::Right => r[2] - w,
+        };
+        // Baseline: 0.8 em below the line top, as the standard-face path uses.
+        let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
+        let spaces = line.matches(' ').count();
+        let tw = if t.align == Align::Justify && i + 1 < all.len() && spaces > 0 { ((r[2] - r[0]) - w).max(0.0) / spaces as f64 } else { 0.0 };
+        out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(x), n(y), n(tw)).bytes());
+        // Hex, not a literal: a composite font's code can be any byte, including `(`, `)` or `\\`.
+        out.push(b'<');
+        for b in &bytes {
+            out.extend(format!("{b:02X}").bytes());
+        }
+        out.extend_from_slice(b"> Tj\n");
+    }
+    out.extend_from_slice(b"ET\n");
+    Ok(())
+}
+
+/// The width of one run of a line, in the face it will be drawn with: the fallback's own advances
+/// for a run only it can draw, the standard font's otherwise. Measuring with the wrong one would
+/// put a centred or right-aligned line off its mark.
+fn run_width(t: &AddedText, fallback: &crate::text::Type3Fallback, wide: bool, run: &str) -> f64 {
+    if wide {
+        let units: f64 = run.chars().map(|c| fallback.codes.iter().find(|(ch, _, _)| *ch == c).map_or(0.0, |(_, _, w)| *w)).sum();
+        units * t.size
+    } else {
+        t.family.width(run, t.size, t.bold)
+    }
 }
 
 /// An Arabic character the face shapes and draws (U+061C, a direction mark, is dropped).
@@ -574,6 +672,23 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
     let mut out = format!("q {} {} {} {} {} {} cm\n", n(view[0]), n(view[1]), n(view[2]), n(view[3]), n(view[4]), n(view[5])).into_bytes();
     match c {
         Content::Text(t) => {
+            // An item drawn in a font the document already embeds (upstream #4978): the page's
+            // font resource is used as it is, and nothing is added to the page. The font brings
+            // its own metrics and its own codes, which is what lets added text use a script the
+            // standard faces have no glyphs for without embedding a second copy of anything.
+            if let Some(resource) = &t.font_resource {
+                // A named font that is not on the page is refused rather than quietly drawn in a
+                // standard face: the item was authored in one font and must not silently change.
+                let font = taken
+                    .get(resource.as_bytes())
+                    .map(|f| doc.resolve(f))
+                    .and_then(|f| f.as_dict().cloned())
+                    .ok_or_else(|| EditError::Invalid(format!("the page has no font named {resource}")))?;
+                let metrics = pdfcraft_fonts::pdf::Metrics::from_dict(doc, &font);
+                draw_in_document_font(t, resource, &metrics, &mut out)?;
+                out.extend_from_slice(b"Q\n");
+                return Ok((out, res));
+            }
             let base = t.family.base_font(t.bold, t.italic);
             let name = font_name(base);
             let mut font = Dict::new();
@@ -591,9 +706,76 @@ fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict, existing:
                 out.extend_from_slice(b"Q\n");
                 return Ok((out, res));
             }
-            res.set(b"Font".to_vec(), Object::Dict(fonts));
+            // Kept so the fallback block below can add a Type 3 font to it after the resources
+            // are set: `type3_font` writes into `fonts`, which this line would otherwise move.
+            res.set(b"Font".to_vec(), Object::Dict(fonts.clone()));
             let r = text_rect(t);
             let [cr, cg, cb] = t.color.map(|v| v.clamp(0.0, 1.0));
+            // Greek and Cyrillic are outside WinAnsi but inside the bundled Japanese faces, which
+            // draw them (upstream #9016). Such text is set as one Type 3 font per item, so every
+            // character is drawn exactly as the face has it and copy/search read it back through
+            // `/ToUnicode`. Without the faces the text is refused, not printed as `?`.
+            if needs_fallback(t) {
+                let fallback = crate::text::type3_font(doc, &mut fonts, &t.text, t.family, t.bold).map_err(|e| {
+                    // `type3_font` reports a face that lacks a character without saying which one,
+                    // or as a "no glyph" that reads like a font problem rather than a text one.
+                    // Name the character the way every other refusal here does.
+                    let missing = t.text.chars().find(|c| !a_face_draws(t, *c));
+                    match missing {
+                        Some(c) => crate::undrawable(c),
+                        None => e,
+                    }
+                })?;
+                // `type3_font` added the font to `fonts` above; hand the page the map again with
+                // it in, or the content stream names a font the resources do not hold.
+                res.set(b"Font".to_vec(), Object::Dict(fonts));
+                let all = lines(t);
+                out.extend(format!("BT {cr} {cg} {cb} rg\n").bytes());
+                for (i, line) in all.iter().enumerate() {
+                    // A run of characters only the fallback face can draw (Greek, Cyrillic) is set
+                    // in it; a run the standard font draws stays there, so a mixed line keeps its
+                    // Latin in the font that was asked for (upstream #9016 draws only the run
+                    // that needs the extra face).
+                    let mut runs: Vec<(bool, String)> = Vec::new();
+                    for c in line.chars() {
+                        let wide = is_wide_fallback(c) && !pdfcraft_fonts::win_ansi_encodable(c);
+                        match runs.last_mut() {
+                            Some((kind, run)) if *kind == wide => run.push(c),
+                            _ => runs.push((wide, c.to_string())),
+                        }
+                    }
+                    let w: f64 = runs.iter().map(|(wide, run)| run_width(t, &fallback, *wide, run)).sum();
+                    let x0 = match t.align {
+                        Align::Left | Align::Justify => r[0],
+                        Align::Center => r[0] + ((r[2] - r[0]) - w) / 2.0,
+                        Align::Right => r[2] - w,
+                    };
+                    let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
+                    let spaces = line.matches(' ').count();
+                    let tw =
+                        if t.align == Align::Justify && i + 1 < all.len() && spaces > 0 { ((r[2] - r[0]) - w).max(0.0) / spaces as f64 } else { 0.0 };
+                    let mut pen = x0;
+                    for (wide, run) in &runs {
+                        out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(pen), n(y), n(tw)).bytes());
+                        if *wide {
+                            let Some(codes) = crate::text::type3_encode(&fallback, run) else {
+                                // The face has no glyph for one of these; name the character.
+                                let missing = run.chars().find(|c| crate::text::type3_encode(&fallback, &c.to_string()).is_none());
+                                return Err(crate::undrawable(missing.unwrap_or('?')));
+                            };
+                            out.extend(format!("/{} {} Tf ", fallback.name, n(t.size)).bytes());
+                            out.extend(literal(&codes));
+                        } else {
+                            out.extend(format!("/{name} {} Tf ", n(t.size)).bytes());
+                            out.extend(literal(&win_ansi(run)));
+                        }
+                        out.extend_from_slice(b" Tj\n");
+                        pen += run_width(t, &fallback, *wide, run);
+                    }
+                }
+                out.extend_from_slice(b"ET\nQ\n");
+                return Ok((out, res));
+            }
             out.extend(format!("BT /{name} {} Tf {} {} {} rg\n", n(t.size), n(cr), n(cg), n(cb)).bytes());
             for (i, line) in lines(t).iter().enumerate() {
                 let w = t.family.width(line, t.size, t.bold);
@@ -668,6 +850,10 @@ fn params(c: &Content) -> Dict {
                 }),
             );
             d.set(b"Rect".to_vec(), arr(&text_rect(t)));
+            if let Some(font) = &t.font_resource {
+                // Text strings are PDFDocEncoded or UTF-16; a resource *name* is a name.
+                d.set(b"FontResource".to_vec(), Object::name(font));
+            }
         }
         Content::Image(i) => {
             d.set(b"Kind".to_vec(), Object::name("Image"));
@@ -711,6 +897,7 @@ fn parse(doc: &Document, d: &Dict) -> Option<Content> {
                     Some(3) => Align::Justify,
                     _ => Align::Left,
                 },
+                font_resource: d.name(b"FontResource").map(|f| String::from_utf8_lossy(f).into_owned()),
             }))
         }
         b"Image" => {
@@ -728,7 +915,21 @@ fn parse(doc: &Document, d: &Dict) -> Option<Content> {
     }
 }
 
-fn validate(c: &Content) -> Result<(), EditError> {
+/// The first character `t` would draw as `?` in the document font it names, if that font is on
+/// `page`. `None` when no font is named (the standard-face rules apply) or the font is missing --
+/// `draw` falls back to the standard faces in that case, and `validate` checks accordingly.
+fn document_font_miss(doc: &Document, page: usize, t: &AddedText) -> Option<char> {
+    let resource = t.font_resource.as_ref()?;
+    let all = page_list(doc);
+    let font = all.get(page)?.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned())?;
+    let font = font.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned())?;
+    let dict = font.get(resource.as_bytes()).map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned())?;
+    let metrics = pdfcraft_fonts::pdf::Metrics::from_dict(doc, &dict);
+    // Anything the font cannot encode -- a line break never reaches the font, it splits a line.
+    t.text.split('\n').find_map(|line| line.chars().find(|c| metrics.encode(&c.to_string()).is_none()))
+}
+
+fn validate(doc: &Document, page: usize, c: &Content) -> Result<(), EditError> {
     let r = c.rect();
     if !r.iter().all(|v| v.is_finite()) {
         return Err(EditError::Invalid("invalid position".into()));
@@ -744,10 +945,17 @@ fn validate(c: &Content) -> Result<(), EditError> {
             if (r[2] - r[0]).abs() < 1.0 {
                 return Err(EditError::Invalid("the text box is too narrow".into()));
             }
-            // Without the Arabic face, `draw` decides for the Arabic letters themselves (#403): a new
-            // item is refused with what's missing, and one that already holds Arabic stays movable.
-            // Everything else in it is drawn in the standard font, so it still has to fit.
-            let undrawable = if t.text.chars().any(shaped_arabic) && pdfcraft_fonts::document_arabic_font().is_none() {
+            // A named document font decides for itself what it can show, so its own coverage is
+            // the test; everything else follows the standard-face rules (upstream #4978). Without
+            // the Arabic face, `draw` decides for the Arabic letters themselves (#403): a new item
+            // is refused with what's missing, and one that already holds Arabic stays movable.
+            if let (Some(resource), Some(c)) = (&t.font_resource, document_font_miss(doc, page, t)) {
+                return Err(crate::undrawable_in_font(resource, c));
+            }
+            let undrawable = if t.font_resource.is_some() {
+                // A named font was checked above, with its own message.
+                None
+            } else if t.text.chars().any(shaped_arabic) && pdfcraft_fonts::document_arabic_font().is_none() {
                 t.text.split('\n').find_map(|line| line.chars().find(|c| !shaped_arabic(*c) && !pdfcraft_fonts::win_ansi_encodable(*c)))
             } else {
                 first_undrawable(t)
@@ -765,10 +973,28 @@ fn validate(c: &Content) -> Result<(), EditError> {
     Ok(())
 }
 
+/// The font resources on `page`, by resource name, so a caller can offer them for an item's
+/// `font_resource`. Names only: the drawing path resolves the one it is given.
+pub fn page_font_names(doc: &Document, page: usize) -> Vec<String> {
+    let all = page_list(doc);
+    let Some(p) = all.get(page) else { return Vec::new() };
+    let fonts = p
+        .dict
+        .get(b"Resources")
+        .map(|r| doc.resolve(r))
+        .and_then(|r| r.as_dict().cloned())
+        .and_then(|r| r.get(b"Font").map(|f| doc.resolve(f)))
+        .and_then(|f| f.as_dict().cloned());
+    let Some(fonts) = fonts else { return Vec::new() };
+    let mut names: Vec<String> = fonts.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect();
+    names.sort();
+    names
+}
+
 /// Write an item's stream (new, or replacing `obj`) and make its resources available to the page.
 fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> Result<ObjRef, EditError> {
-    validate(c)?;
     let all = page_list(doc);
+    validate(doc, page, c)?;
     check(&[page], all.len())?;
     let p = &all[page];
     let view = p.view_matrix(doc);

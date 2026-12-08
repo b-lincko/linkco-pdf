@@ -391,7 +391,7 @@
 	Centre	居中
 	Align right	右对齐
 	Justify	两端对齐
-	Standard fonts; text outside Windows-1252 isn't supported yet.	标准字体；尚不支持 Windows-1252 之外的文本。
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	标准字体，希腊文和西里尔文使用随附字体；其他文字尚不支持。
 	Edit image	编辑图像
 	Rotate counterclockwise	逆时针旋转
 	Rotate clockwise	顺时针旋转
@@ -827,7 +827,7 @@
 	Hidden text	隐藏文本
 	Hidden layers	隐藏图层
 	Links, actions and JavaScripts	链接、动作和 JavaScript
-	Private data of other applications	其他应用程序的私有数据
+	Private data of other applications and page thumbnails	其他应用程序的私有数据和页面缩略图
 	None found	未发现
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	表单域将被拼合：其值保持可见。保存将重写整个文件。
 	Remove	删除
@@ -2071,7 +2071,7 @@
 	Choose a PNG or JPEG image (up to 4 MiB). Transparency is preserved.	选择 PNG 或 JPEG 图像（最大 4 MiB）。透明度会保留。
 	Couldn't import the signature image: {e}	无法导入签名图像：{e}
 	Go to page…	转到页面…
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	标准字体无法显示“{c}”（{code}）。目前只能添加西欧字符作为文本。
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	标准字体无法显示“{c}”（{code}）。此字符目前无法作为文本添加。
 	Larger pages	放大页面
 	Smaller pages	缩小页面
 	Reset page size	重置页面大小
@@ -2221,3 +2221,4 @@ key	Space	空格
 	Print cancelled: nothing was sent to {printer}	打印已取消：未向 {printer} 发送任何内容
 	Waiting its turn	正在等待轮次
 	The job was cancelled before it started	任务在开始前已取消
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	标准字体、页面自身的字体，以及来自内置字体的希腊文和西里尔文；其他文字尚不支持。

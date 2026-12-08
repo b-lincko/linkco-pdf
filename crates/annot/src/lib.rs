@@ -953,7 +953,12 @@ fn base_dict(subtype: &str, rect: [f64; 4], page: ObjRef, contents: &str, author
     d.set(b"Type".to_vec(), Object::name("Annot"));
     d.set(b"Subtype".to_vec(), Object::name(subtype));
     d.set(b"Rect".to_vec(), num_array(&rect));
-    d.set(b"Contents".to_vec(), PdfString::text(contents));
+    // Only a comment with text has `/Contents`, as in Acrobat: macOS Preview marks a markup comment
+    // that has the key, even empty, as holding a note, and draws a note bubble on every highlight
+    // (#7434).
+    if !contents.is_empty() {
+        d.set(b"Contents".to_vec(), PdfString::text(contents));
+    }
     if !author.is_empty() {
         d.set(b"T".to_vec(), PdfString::text(author));
     }
@@ -1416,7 +1421,12 @@ pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, m
     let (_, r) = annot_ref(doc, page, index)?;
     let free_text = annot_dict(doc, r).name(b"Subtype") == Some(b"FreeText");
     doc.update_dict(r, |d| {
-        d.set(b"Contents".to_vec(), PdfString::text(text));
+        // Cleared text leaves no `/Contents`, as a comment never written in has none (#7434).
+        if text.is_empty() {
+            d.remove(b"Contents");
+        } else {
+            d.set(b"Contents".to_vec(), PdfString::text(text));
+        }
         // The rich-text version follows the new plain text (text boxes), or would contradict it.
         if free_text {
             rich_text(d);

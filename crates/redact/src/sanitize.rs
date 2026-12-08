@@ -4,6 +4,8 @@
 //! categories; [`sanitize`] removes all of them. Every removal makes the next save a full
 //! rewrite, so the earlier revision (which still holds the data) leaves the file.
 
+use std::collections::{BTreeSet, HashSet};
+
 use pdfcraft_content::Matrix;
 use pdfcraft_cos::{Dict, Document, ObjRef, Object};
 
@@ -28,7 +30,9 @@ pub enum Hidden {
     Bookmarks,
     /// Links, actions (open action, additional actions) and document JavaScript.
     LinksActionsScripts,
-    /// Private data of other applications (`/PieceInfo`).
+    /// Private data of other applications (`/PieceInfo`), and page thumbnails (`/Thumb`), which a
+    /// producer stores as a picture of the page as it was: a sanitized file still showed what had
+    /// been removed from the page (#6749).
     PrivateData,
 }
 
@@ -55,7 +59,7 @@ impl Hidden {
             Hidden::HiddenLayers => "Hidden layers",
             Hidden::Bookmarks => "Bookmarks",
             Hidden::LinksActionsScripts => "Links, actions and JavaScripts",
-            Hidden::PrivateData => "Private data of other applications",
+            Hidden::PrivateData => "Private data of other applications and page thumbnails",
         }
     }
 
@@ -230,11 +234,77 @@ pub fn scan(doc: &Document) -> Vec<(Hidden, usize)> {
                         + annots.iter().filter(|a| a.contains(b"AA") || (a.name(b"Subtype") == Some(b"Widget") && a.contains(b"A"))).count()
                         + sub(doc, &names, b"JavaScript").map_or(0, |t| name_tree_len(doc, &t, 0))
                 }
-                Hidden::PrivateData => usize::from(cat.contains(b"PieceInfo")) + pages.iter().filter(|p| p.dict.contains(b"PieceInfo")).count(),
+                Hidden::PrivateData => {
+                    usize::from(cat.contains(b"PieceInfo"))
+                        + pages.iter().filter(|p| p.dict.contains(b"PieceInfo")).count()
+                        + page_thumbnails(doc).len()
+                }
             };
             (h, n)
         })
         .collect()
+}
+
+/// Every page that carries a thumbnail (`/Thumb`): a picture of the page as it was, whatever was
+/// removed from it since (#6749). Removing it with the page's other private data is what keeps a
+/// sanitized file from still showing what was redacted out of the page.
+///
+/// Only a page's own entry counts. Elsewhere `/Thumb` is a name a producer chose -- a collection
+/// item's field, say -- and sweeping every key of that name would delete data that is not a
+/// picture at all.
+///
+/// The page walk finds the leaves of the page tree, including ones without `/Type /Page`. It stops
+/// at its own limits, and a full save still writes a page that something else (a destination)
+/// names, so two more sources are checked: every object in the file that says `/Type /Page`, and
+/// every leaf of a page-tree node that carries neither `/Type /Page` nor `/Type /Pages`, which
+/// covers a leaf the walk gave up before reaching. A `/Kids` array that is not a page tree (a form
+/// field's widgets, say) is not followed, because the walk only starts from the catalog's
+/// `/Pages`.
+fn page_thumbnails(doc: &Document) -> Vec<ObjRef> {
+    let mut found: BTreeSet<ObjRef> = pdfcraft_model::pages(doc)
+        .into_iter()
+        .filter(|p| p.dict.contains(b"Thumb") && matches!(p.dict.name(b"Type"), None | Some(b"Page")))
+        .map(|p| p.obj)
+        .collect();
+    // The catalog's `/Pages`, through the owned-copy helper the rest of this file uses: the
+    // dictionary outlives this statement, so nothing here borrows a dropped temporary.
+    let tree = catalog(doc).and_then(|(_, c)| c.reference(b"Pages"));
+    let mut nodes: Vec<ObjRef> = tree.into_iter().collect();
+    for num in doc.object_numbers() {
+        let r = ObjRef::new(num, doc.generation(num));
+        // Bound first: a `let ... else` drops its initializer's temporaries before the else block,
+        // so `d` cannot borrow `doc.get(r)` directly.
+        let obj = doc.get(r);
+        let Some(d) = obj.as_dict() else { continue };
+        if d.name(b"Type") == Some(b"Page") && d.contains(b"Thumb") {
+            found.insert(r);
+        }
+        if d.name(b"Type") == Some(b"Pages") {
+            nodes.push(r);
+        }
+    }
+    let mut seen = HashSet::new();
+    while let Some(node) = nodes.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let entry = doc.get(node);
+        let entry_dict = entry.as_dict();
+        let Some(kids) = entry_dict.and_then(|d| d.get(b"Kids")) else { continue };
+        // Bound, not chained: `resolve` hands back an owned value, and a chain would borrow a
+        // temporary that is dropped before the loop body reads it.
+        let kids = doc.resolve(kids);
+        for kid in kids.as_array().into_iter().flatten().filter_map(Object::as_ref) {
+            let child = doc.get(kid);
+            let Some(k) = child.as_dict() else { continue };
+            if k.contains(b"Kids") {
+                nodes.push(kid);
+            } else if k.contains(b"Thumb") && matches!(k.name(b"Type"), None | Some(b"Page")) {
+                found.insert(kid);
+            }
+        }
+    }
+    found.into_iter().collect()
 }
 
 /// Remove the chosen categories. Returns what was removed per category.
@@ -308,6 +378,7 @@ pub fn remove_hidden(doc: &mut Document, which: &[Hidden]) -> Result<Vec<(Hidden
             }
             if private {
                 d.remove(b"PieceInfo");
+                d.remove(b"Thumb");
             }
             if metadata {
                 d.remove(b"Metadata");
@@ -316,6 +387,16 @@ pub fn remove_hidden(doc: &mut Document, which: &[Hidden]) -> Result<Vec<(Hidden
                 d.remove(b"AA");
             }
         })?;
+    }
+    // A page the walk gave up before reaching is still a page in the file, and a full save writes
+    // it: its thumbnail goes with the others. The walk above already took it off every page it
+    // reached, so this only makes up the difference.
+    if which.contains(&Hidden::PrivateData) {
+        for page in page_thumbnails(doc) {
+            doc.update_dict(page, |d| {
+                d.remove(b"Thumb");
+            })?;
+        }
     }
     let off = hidden_layers(doc);
     let mut cat = doc.get(root).as_dict().cloned().unwrap_or_default();

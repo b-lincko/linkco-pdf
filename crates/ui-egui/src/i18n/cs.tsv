@@ -219,3 +219,4 @@ key	Space	Mezerník
 	Print cancelled: nothing was sent to {printer}	Tisk zrušen: na {printer} nebylo nic odesláno
 	Waiting its turn	Čeká, až na ni přijde řada
 	The job was cancelled before it started	Úloha byla zrušena, než začala
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Standardní písma, písma samotné stránky a řečtina a cyrilice z přiložených písem; ostatní písma zatím nejsou podporována.
