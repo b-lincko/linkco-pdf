@@ -858,11 +858,12 @@ the font was already there.
 - Validation asks the named font what it can encode, which is a different question from the
   standard-face rules. A space the font does not map is refused with U+0020 named.
 
-`page_font_names` is the accessor a caller uses to offer the page's fonts. It is not yet wired to
-the Format-text panel: the panel receives only the item's style, and the app holds document bytes
-rather than a parsed document, so listing fonts per frame needs a cache this change does not add.
-The capability is reachable from the API and from tests; the picker is not, and the scope document
-says a user-facing component needs one. That is recorded rather than glossed over.
+The Format-text picker lists the page's own fonts above the standard three, and choosing one sets
+the item's `/FontResource`; choosing a standard face clears it. The engine side of that is
+`Document::page_fonts`, refreshed where `added` is refreshed -- at open and after every edit -- so
+the list follows the document. An earlier revision of this note said a picker would need a cache
+because the app holds document bytes; that was wrong: `Editor` keeps a live
+`pdfcraft_cos::Document`, and `list_added` already reads it on every edit. No cache was needed.
 
 CI: ubuntu and windows tests pass, the wasm32 check passes, and rustfmt is clean. The dependency
 audit is red on RUSTSEC-2026-0649 and RUSTSEC-2026-0650, both in `serde_json 1.0.151`, which the

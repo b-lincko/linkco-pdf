@@ -2239,3 +2239,4 @@ key	Space	Spacja
 	Print cancelled: nothing was sent to {printer}	Drukowanie anulowane: nic nie zostało wysłane do {printer}
 	Waiting its turn	Czeka na swoją kolej
 	The job was cancelled before it started	Zadanie anulowano przed rozpoczęciem
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Czcionki standardowe, czcionki samej strony oraz greka i cyrylica z dołączonych czcionek; inne systemy pisma nie są jeszcze obsługiwane.

@@ -2173,3 +2173,4 @@ key	Space	Espacio
 	Print cancelled: nothing was sent to {printer}	Impresión cancelada: no se envió nada a {printer}
 	Waiting its turn	Esperando su turno
 	The job was cancelled before it started	El trabajo se canceló antes de empezar
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Fuentes estándar, las propias fuentes de la página y griego y cirílico de las fuentes incluidas; otros sistemas de escritura aún no son compatibles.

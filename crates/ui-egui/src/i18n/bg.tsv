@@ -2219,3 +2219,4 @@ key	Space	Интервал
 	Print cancelled: nothing was sent to {printer}	Печатът е отменен: нищо не беше изпратено към {printer}
 	Waiting its turn	Чака своя ред
 	The job was cancelled before it started	Задачата беше отменена, преди да започне
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартните шрифтове, шрифтовете на самата страница и гръцкият и кирилският от вградените шрифтове; други писмености все още не се поддържат.

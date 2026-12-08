@@ -2278,3 +2278,4 @@ key	Space	Пробіл
 	Print cancelled: nothing was sent to {printer}	Друк скасовано: на {printer} нічого не надіслано
 	Waiting its turn	Очікує своєї черги
 	The job was cancelled before it started	Завдання скасовано до початку
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартні шрифти, шрифти самої сторінки, а також грецька та кирилиця з вбудованих шрифтів; інші системи письма поки не підтримуються.

@@ -213,3 +213,42 @@ fn a_kept_draft_goes_with_its_deleted_page() {
     h.run_steps(2);
     assert!(h.state().views[0].content.draft.is_none());
 }
+
+/// #4978 in the shell: the Format-text picker offers the page's own fonts, and choosing one sets
+/// the item's `/FontResource` so the text is drawn in that font rather than a standard face.
+#[test]
+fn the_format_panel_offers_the_fonts_the_page_already_has() {
+    let mut h = harness();
+    // The fixture's page already names /Helv, so the picker has something to offer.
+    let id = h.state().views[0].id;
+    let fonts = h.state().session.get(id).unwrap().page_fonts[0].clone();
+    assert!(fonts.contains(&"Helv".to_string()), "the fixture page's font is known: {fonts:?}");
+
+    assert!(h.state_mut().execute("edit.text"));
+    h.run_steps(2);
+    click(&mut h, at(&h, 40.0, 300.0));
+    h.event(egui::Event::Text("Reviewed".into()));
+    h.run_steps(2);
+    h.get_by_label("Done adding text").click();
+    h.run_steps(3);
+    assert_eq!(h.state().views[0].content.selected, Some((0, 0)), "the new text is selected");
+
+    // The font list is the standard three plus the page's own, and the page's font is selectable
+    // by its resource name.
+    h.get_by_label("Helvetica").click();
+    h.run_steps(2);
+    h.get_by_label("Helv").click();
+    h.run_steps(4);
+
+    let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
+    assert_eq!(t.font_resource.as_deref(), Some("Helv"), "the item is set in the page's font");
+
+    // And back to a standard face clears the name, so the standard-face rules apply again.
+    h.get_by_label("Helv").click();
+    h.run_steps(2);
+    h.get_by_label("Times").click();
+    h.run_steps(4);
+    let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
+    assert_eq!(t.font_resource, None, "a standard face no longer names a page font");
+    assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
+}

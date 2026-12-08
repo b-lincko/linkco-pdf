@@ -2255,3 +2255,4 @@ key	Space	Szóköz
 	Print cancelled: nothing was sent to {printer}	A nyomtatás megszakítva: semmi nem került a(z) {printer} nyomtatóra
 	Waiting its turn	Vár a sorára
 	The job was cancelled before it started	A feladat a kezdés előtt megszakítva
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Szabványos betűtípusok, az oldal saját betűtípusai, valamint görög és cirill a mellékelt betűtípusokból; más írásrendszerek még nem támogatottak.

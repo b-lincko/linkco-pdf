@@ -412,13 +412,37 @@ fn finish(cv: &mut ContentView, d: TextDraft, added: &[Added]) -> Option<Edit> {
 
 /// Format text (shown in the Edit panel while a text item is selected, or for new text).
 /// Returns the changed style; for a selected item the caller turns it into an update.
-pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> Option<AddedText> {
+///
+/// `page_fonts` is what the item's page already holds (`Document::page_fonts`): naming one draws
+/// the text in that font, with no embedding. Empty on a page without fonts, and then the only
+/// choices are the standard three.
+pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText, page_fonts: &[String]) -> Option<AddedText> {
     let mut s = style.clone();
     widgets::section_title(ui, tl!("Format text"));
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("font-family").selected_text(s.family.label()).width(110.0).show_ui(ui, |ui| {
+        // The page's own fonts come first: for an item that must stay in one of them, the
+        // standard three are the wrong list to be picking from.
+        let named = s.font_resource.as_ref().filter(|r| page_fonts.iter().any(|f| f == *r));
+        let label = named.map_or_else(|| s.family.label().to_string(), |r| r.clone());
+        egui::ComboBox::from_id_salt("font-family").selected_text(label).width(110.0).show_ui(ui, |ui| {
+            if !page_fonts.is_empty() {
+                for r in page_fonts {
+                    // Choosing a document font sets the resource name; the family stays as it is,
+                    // because it is not used while a resource is named.
+                    let picked = ui.selectable_label(named == Some(r), r).clicked();
+                    if picked {
+                        s.font_resource = Some(r.clone());
+                    }
+                }
+                ui.separator();
+            }
             for f in [FontFamily::Helvetica, FontFamily::Times, FontFamily::Courier] {
-                ui.selectable_value(&mut s.family, f, f.label());
+                let picked = ui.selectable_label(named.is_none() && s.family == f, f.label()).clicked();
+                if picked {
+                    // Back to a standard face: the item no longer names a document font.
+                    s.family = f;
+                    s.font_resource = None;
+                }
             }
         });
         // A list rather than a drag value: every change is an undo step.
@@ -451,11 +475,13 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> 
     if let Some(picked) = crate::comments::swatch_grid(ui, Some(c)) {
         s.color = picked;
     }
-    ui.label(
-        egui::RichText::new(tl!("Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet."))
-            .small()
-            .color(t.text_faint),
-    );
+    // What the list can actually do, so the standard faces stop reading as the only option.
+    let footer = if page_fonts.is_empty() {
+        tl!("Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.")
+    } else {
+        tl!("Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.")
+    };
+    ui.label(egui::RichText::new(footer).small().color(t.text_faint));
     (s != *style).then_some(s)
 }
 

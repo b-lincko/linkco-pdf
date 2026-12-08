@@ -2277,3 +2277,4 @@ key	Space	مسافة
 	Print cancelled: nothing was sent to {printer}	أُلغيت الطباعة: لم يُرسل شيء إلى {printer}
 	Waiting its turn	في انتظار دورها
 	The job was cancelled before it started	أُلغي العمل قبل أن يبدأ
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	الخطوط القياسية وخطوط الصفحة نفسها واليونانية والكيريلية من الخطوط المرفقة؛ لا تزال الكتابات الأخرى غير مدعومة.

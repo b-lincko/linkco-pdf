@@ -2187,3 +2187,4 @@ key	Space	స్పేస్
 	Print cancelled: nothing was sent to {printer}	ముద్రణ రద్దు చేయబడింది: {printer}కు ఏమీ పంపలేదు
 	Waiting its turn	తన వంతు కోసం వేచి ఉంది
 	The job was cancelled before it started	పని ప్రారంభం కాకముందే రద్దు చేయబడింది
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	ప్రామాణిక ఫాంట్లు, పేజీ యొక్క స్వంత ఫాంట్లు, మరియు బండిల్ చేసిన ఫాంట్ల నుండి గ్రీక్ మరియు సిరిలిక్; ఇతర లిపులు ఇంకా మద్దతు లేవు.

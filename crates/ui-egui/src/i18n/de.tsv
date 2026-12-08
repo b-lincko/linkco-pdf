@@ -2257,3 +2257,4 @@ key	Space	Leertaste
 	Print cancelled: nothing was sent to {printer}	Druck abgebrochen: an {printer} wurde nichts gesendet
 	Waiting its turn	Wartet auf seinen Durchlauf
 	The job was cancelled before it started	Der Vorgang wurde abgebrochen, bevor er begann
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Standardschriften, die Schriften der Seite selbst sowie Griechisch und Kyrillisch aus den mitgelieferten Schriften; andere Schriftsysteme werden noch nicht unterstützt.

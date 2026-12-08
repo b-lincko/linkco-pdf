@@ -1714,6 +1714,10 @@ code = [
   "crates/edit/src/added.rs",
   "crates/edit/src/lib.rs",
   "crates/edit/src/tests.rs",
+  "crates/engine/src/lib.rs",
+  "crates/ui-egui/src/content_ui.rs",
+  "crates/ui-egui/src/panels.rs",
+  "crates/ui-egui/src/i18n/",
   "docs/added-text-fonts.md",
 ]
 acceptance = """
@@ -1750,11 +1754,12 @@ Three things this had to get right:
 - Validation asks the named font what it can encode, which is a different question from the
   standard-face rules. A space the font does not map is refused with U+0020 named.
 
-`page_font_names` is the accessor a caller uses to offer the page's fonts. It is not yet wired to
-the Format-text panel: the panel receives only the item's style, and the app holds document bytes
-rather than a parsed document, so listing fonts per frame needs a cache this change does not add.
-The capability is reachable from the API and from tests; the picker is not, and the scope document
-says a user-facing component needs one. That is recorded rather than glossed over.
+The Format-text picker lists the page's own fonts above the standard three, and choosing one sets
+the item's `/FontResource`; choosing a standard face clears it. The engine side of that is
+`Document::page_fonts`, refreshed where `added` is refreshed -- at open and after every edit -- so
+the list follows the document. An earlier revision of this note said a picker would need a cache
+because the app holds document bytes; that was wrong: `Editor` keeps a live
+`pdfcraft_cos::Document`, and `list_added` already reads it on every edit. No cache was needed.
 
 CI: ubuntu and windows tests pass, the wasm32 check passes, and rustfmt is clean. The dependency
 audit is red on RUSTSEC-2026-0649 and RUSTSEC-2026-0650, both in `serde_json 1.0.151`, which the
@@ -1773,6 +1778,7 @@ local_evidence = [
   "crates/edit/src/tests.rs::a_document_font_that_cannot_encode_a_character_is_refused: U+4E2D and the font name are in the error, not drawn as '?'",
   "crates/edit/src/tests.rs::added_text_can_be_drawn_in_a_font_the_page_already_has: a space the font does not map is refused with U+0020 and the font named, and the text is not drawn in the page's font unless it is named",
   "crates/edit/src/tests.rs::page_font_names_lists_what_the_page_already_embeds: F1, then DocFont and F1",
+  "crates/ui-egui/tests/content.rs::the_format_panel_offers_the_fonts_the_page_already_has: the picker lists the page's /Helv, choosing it sets /FontResource, and choosing Times clears it",
   "docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass",
 ]
 ci = "partial"

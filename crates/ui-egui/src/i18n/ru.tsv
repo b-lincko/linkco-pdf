@@ -2182,3 +2182,4 @@ key	Space	Пробел
 	Print cancelled: nothing was sent to {printer}	Печать отменена: на {printer} ничего не отправлено
 	Waiting its turn	Ожидает своей очереди
 	The job was cancelled before it started	Задание отменено до начала
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартные шрифты, шрифты самой страницы, а также греческий и кириллица из встроенных шрифтов; другие системы письма пока не поддерживаются.

@@ -2221,3 +2221,4 @@ key	Space	空格
 	Print cancelled: nothing was sent to {printer}	打印已取消：未向 {printer} 发送任何内容
 	Waiting its turn	正在等待轮次
 	The job was cancelled before it started	任务在开始前已取消
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	标准字体、页面自身的字体，以及来自内置字体的希腊文和西里尔文；其他文字尚不支持。
