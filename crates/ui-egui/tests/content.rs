@@ -264,7 +264,8 @@ fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
 }
 
 #[test]
-fn dump_panel_nodes() {
+fn probe_font_combo() {
+    use egui_kittest::kittest::NodeT;
     let mut h = harness();
     assert!(h.state_mut().execute("edit.text"));
     h.run_steps(2);
@@ -275,19 +276,15 @@ fn dump_panel_nodes() {
     h.get_by_label("Done adding text").click();
     h.run_steps(4);
     let mut out = Vec::new();
-    let root = h.node();
-    walk(&root, 0, &mut out);
-    panic!("TREE\n{}", out.join("\n"));
-}
-
-fn walk(n: &egui_kittest::Node<'_>, depth: usize, out: &mut Vec<String>) {
-    let a = n.accesskit_node();
-    let role = a.role();
-    let label = a.label().unwrap_or_default();
-    if !label.is_empty() || depth < 3 {
-        out.push(format!("{}{:?} {:?}", "  ".repeat(depth), role, label));
+    for label in ["font-family", "FONT FAMILY", "Font family", "Helvetica", "Times", "Courier"] {
+        let n = h.query_all_by_label(label).count();
+        out.push(format!("{label:?}: {n}"));
     }
-    for c in n.children() {
-        walk(&c, depth + 1, out);
+    // Every node whose accesskit role is a popup/combo, with its label.
+    for label in ["Helvetica", "font-family", "FONT FAMILY"] {
+        if let Some(node) = h.query_all_by_label(label).next() {
+            out.push(format!("{label:?} role={:?} label={:?}", node.accesskit_node().role(), node.accesskit_node().label()));
+        }
     }
+    panic!("PROBE {out:?}");
 }
