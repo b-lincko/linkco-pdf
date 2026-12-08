@@ -219,11 +219,9 @@ fn a_kept_draft_goes_with_its_deleted_page() {
 #[test]
 fn the_format_panel_offers_the_fonts_the_page_already_has() {
     let mut h = harness();
-    // The fixture's page already names /Helv, so the picker has something to offer.
-    let id = h.state().views[0].id;
-    let fonts = h.state().session.get(id).unwrap().page_fonts[0].clone();
-    assert!(fonts.contains(&"Helv".to_string()), "the fixture page's font is known: {fonts:?}");
-
+    // The fixture is a form whose font lives in the AcroForm's /DR, not in the page's /Resources,
+    // so the page starts with no fonts of its own. Give it one the way the engine does: adding
+    // text puts a standard face in the page's resources, which is then a font the page holds.
     assert!(h.state_mut().execute("edit.text"));
     h.run_steps(2);
     // Computed before the mutable borrow `click` takes: `at` reads the harness.
@@ -234,16 +232,19 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
     h.get_by_label("Done adding text").click();
     h.run_steps(3);
     assert_eq!(h.state().views[0].content.selected, Some((0, 0)), "the new text is selected");
+    let id = h.state().views[0].id;
+    let fonts = h.state().session.get(id).unwrap().page_fonts[0].clone();
+    let page_font = fonts.first().expect("the page holds the face the added text was drawn in").clone();
 
     // The font list is the standard three plus the page's own, and the page's font is selectable
     // by its resource name. Queried by value, not label: the closed combo box shows the chosen
     // font's name too, so a label lookup would match the button and the box.
     open_font_list(&mut h);
-    h.query_all_by_value("Helv").next().expect("the page's font is on offer").click();
+    h.query_all_by_value(&page_font).next().expect("the page's font is on offer").click();
     h.run_steps(4);
 
     let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
-    assert_eq!(t.font_resource.as_deref(), Some("Helv"), "the item is set in the page's font");
+    assert_eq!(t.font_resource.as_deref(), Some(page_font.as_str()), "the item is set in the page's font");
 
     // And back to a standard face clears the name, so the standard-face rules apply again.
     open_font_list(&mut h);
@@ -254,9 +255,10 @@ fn the_format_panel_offers_the_fonts_the_page_already_has() {
     assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
 }
 
-/// Open the Format-text font list. The combo box now starts on the page's own font rather than a
-/// standard one, so the trigger is addressed by value.
+/// Open the Format-text font list. The box starts on the item's font (a standard face until the
+/// page font is chosen, then the page font), so the trigger is found by its id salt, which does
+/// not change with the selection.
 fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
-    h.query_all_by_value("Helvetica").next().expect("the font list").click();
+    h.get_by_label("font-family").click();
     h.run_steps(2);
 }
