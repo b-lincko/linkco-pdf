@@ -57,11 +57,21 @@ dependency changes must therefore be reviewed along with each port.
 3. For each batch, audit failure paths and run relevant Rust tests and platform CI. Resolve the
    dependency-audit failure separately; do not mark a batch fully verified while it fails. The
    [first integration run](https://github.com/b-lincko/linkco-pdf/actions/runs/49543962984)
-   reports advisories for `serde_json` and P-521 signing dependencies. The latter include
-   private-key disclosure advisories; audit actual signing paths and upgrade affected dependencies
-   before relying on P-521 signing. Do not silence advisories to make CI green.
+   reports advisories for `serde_json` and P-521 signing dependencies, including private-key
+   disclosure advisories. This branch's `crates/sign/src/keys.rs` supports P-521 verification but
+   does not sign with P-521 keys; update affected dependencies and verify the complete build and
+   tests regardless. Do not silence advisories to make CI green.
 4. Recompare against the pinned upstream tree after the batches. Newer upstream commits require a
    separate refresh; the tree comparison alone cannot establish behavioral parity.
+
+### Dependency-audit remediation in progress
+
+The lockfile adopts the pinned upstream's `serde_json` 1.0.157, `p521` 0.14.1, `ecdsa` 0.17.1,
+`elliptic-curve` 0.14.3, `crypto-bigint` 0.7.11, `ctutils` 0.4.8 and `async-executor` 1.14.1.
+Their checksums and non-yanked status were checked against the crates.io index, and their locked
+package dependency names match upstream. The lockfile was edited without local Cargo because no Rust
+installation is available; this is **not yet validated by Cargo or CI**, and the dependency audit
+and full signing tests must pass before the security warnings can be considered resolved.
 
 ## Automation tool-name inventory
 
