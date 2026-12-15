@@ -4659,7 +4659,6 @@ fn layered_pdf() -> Vec<u8> {
     out
 }
 
-
 // Adapted from upstream PdfCraft's layer_set regression test (#2986).
 #[test]
 fn layer_set_changes_rendering_without_changing_the_file() {
@@ -4681,11 +4680,14 @@ fn layer_set_changes_rendering_without_changing_the_file() {
     };
     assert_eq!(pixels(&mut a), [[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
     let result = ok(&mut a, "layer_set", json!({ "doc": doc, "layer": "Walls", "visible": false }));
-    assert_eq!(result["layers"], json!([
-        { "name": "Walls", "visible": false },
-        { "name": "Doors", "visible": true },
-        { "name": "Walls", "visible": false }
-    ]));
+    assert_eq!(
+        result["layers"],
+        json!([
+            { "name": "Walls", "visible": false },
+            { "name": "Doors", "visible": true },
+            { "name": "Walls", "visible": false }
+        ])
+    );
     assert_eq!(pixels(&mut a), [[255, 255, 255], [0, 255, 0], [255, 255, 255]]);
     ok(&mut a, "layer_set", json!({ "doc": doc, "layer": 3, "visible": true }));
     assert_eq!(pixels(&mut a), [[255, 255, 255], [0, 255, 0], [0, 0, 255]]);
