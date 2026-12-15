@@ -70,8 +70,10 @@ The lockfile adopts the pinned upstream's `serde_json` 1.0.157, `p521` 0.14.1, `
 `elliptic-curve` 0.14.3, `crypto-bigint` 0.7.11, `ctutils` 0.4.8 and `async-executor` 1.14.1.
 Their checksums and non-yanked status were checked against the crates.io index, and their locked
 package dependency names match upstream. The lockfile was edited without local Cargo because no Rust
-installation is available; this is **not yet validated by Cargo or CI**, and the dependency audit
-and full signing tests must pass before the security warnings can be considered resolved.
+installation is available. [CI run 49561507728](https://github.com/b-lincko/linkco-pdf/actions/runs/49561507728)
+validated the locked resolution and passed dependency audit and wasm32, but Clippy found a deprecated
+`crypto-bigint` method in Brainpool verification. Its replacement is now used; Clippy and the full
+signing and platform tests must pass on the follow-up before the update is considered verified.
 
 ## Automation tool-name inventory
 
