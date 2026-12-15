@@ -22,13 +22,22 @@ dependency changes must therefore be reviewed along with each port.
 
 ## First batch
 
-- **Image export filter-chain limit — partial port, awaiting Rust tests.** Upstream commit
+- **Image export filter-chain limit — partial port.** Linux and Windows tests and wasm32 check
+  passed in [CI run 49543962984](https://github.com/b-lincko/linkco-pdf/actions/runs/49543962984);
+  the dependency audit failed. Upstream commit
   [`c84e1295`](https://github.com/storytold/pdfcraft/commit/c84e1295) rejects excessively long
   image filter chains before processing them. Our image export code has a different structure;
   its main-image path now rejects a direct `/Filter` array longer than the existing decoder limit
   before constructing the filter vector. A regression test covers a single JPEG filter and two
   oversized arrays. This does not port upstream's indirect-filter/parameter normalization, nor
   does it claim to protect mask streams or other decoding paths. Test and audit those separately.
+- **Layer visibility automation — implemented, awaiting Rust tests.** Adapted upstream's
+  `layer_set` tool and rendering fixture from the pinned revision. It selects by name (including
+  duplicates) or 1-based index, changes the session view without modifying the PDF, and rebuilds
+  the automation renderer with the current layer overrides. Schema version is 1.5. The tool is
+  non-destructive but not read-only because it changes session state. An end-to-end test covers
+  render changes, invalid inputs and document cleanliness. Text extraction currently uses the
+  working file rather than layer-aware display data; this port does not change that behavior.
 
 ## Remaining work
 

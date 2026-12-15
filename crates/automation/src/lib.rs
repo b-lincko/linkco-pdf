@@ -19,6 +19,7 @@ mod conventions;
 pub mod examples;
 mod folder;
 mod forms;
+mod layers;
 mod limits;
 mod links;
 #[cfg(feature = "mcp")]
@@ -244,6 +245,7 @@ impl Automation {
             "doc_open" => self.doc_open(&a)?,
             "doc_list" => json!({ "documents": self.session.docs().iter().map(summary).collect::<Vec<_>>() }),
             "doc_info" => info(self.doc(&a)?),
+            "layer_set" => self.layer_set(&a)?,
             "doc_close" => self.doc_close(&a)?,
             "doc_save" => self.doc_save(&a)?,
             "doc_set_info" => {
@@ -1594,7 +1596,11 @@ impl Automation {
     fn renderer(&mut self, id: DocId) -> Result<&mut PageRenderer> {
         let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
         let fresh = || {
-            let config = RenderConfig { password: doc.password.as_deref().map(Arc::from), ..Default::default() };
+            let config = RenderConfig {
+                password: doc.password.as_deref().map(Arc::from),
+                layers: Arc::new(doc.info.layers.iter().map(|l| (l.id.0 as i32, l.id.1 as i32, l.visible)).collect()),
+                ..Default::default()
+            };
             (doc.display.clone(), PageRenderer::new(doc.display.clone(), config))
         };
         let entry = self.renderers.entry(id).or_insert_with(fresh);

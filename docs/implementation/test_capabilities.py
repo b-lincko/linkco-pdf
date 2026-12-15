@@ -112,7 +112,7 @@ class DriftTest(unittest.TestCase):
 
     def test_a_schema_version_change_is_caught(self) -> None:
         with Fixture() as fix:
-            fix.edit(caps.SCHEMA, 'pub const TOOL_SCHEMA_VERSION: &str = "1.4";',
+            fix.edit(caps.SCHEMA, 'pub const TOOL_SCHEMA_VERSION: &str = "1.5";',
                      'pub const TOOL_SCHEMA_VERSION: &str = "2.0";')
             out = fix.build()
             self.assertNotEqual(out, fix.committed)
@@ -136,7 +136,7 @@ class DriftTest(unittest.TestCase):
 
     def test_check_fails_on_a_drifted_copy_and_passes_on_the_real_root(self) -> None:
         with Fixture() as fix:
-            fix.edit(caps.SCHEMA, 'pub const TOOL_SCHEMA_VERSION: &str = "1.4";',
+            fix.edit(caps.SCHEMA, 'pub const TOOL_SCHEMA_VERSION: &str = "1.5";',
                      'pub const TOOL_SCHEMA_VERSION: &str = "9.9";')
             self.assertEqual(caps.main(["--check", "--root", str(fix.root)]), 1)
         self.assertEqual(caps.main(["--check", "--root", str(ROOT)]), 0)
