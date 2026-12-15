@@ -37,6 +37,40 @@ dependency changes must therefore be reviewed along with each port.
 2. Port compatible changes in reviewable batches, preserving the branch's existing features and
    carrying over relevant upstream regression tests and attribution.
 3. For each batch, audit failure paths and run relevant Rust tests and platform CI. Resolve the
-   existing dependency-audit failure separately; do not mark a batch fully verified while it fails.
+   dependency-audit failure separately; do not mark a batch fully verified while it fails. The
+   [first integration run](https://github.com/b-lincko/linkco-pdf/actions/runs/49543962984)
+   reports advisories for `serde_json` and P-521 signing dependencies. The latter include
+   private-key disclosure advisories; audit actual signing paths and upgrade affected dependencies
+   before relying on P-521 signing. Do not silence advisories to make CI green.
 4. Recompare against the pinned upstream tree after the batches. Newer upstream commits require a
    separate refresh; the tree comparison alone cannot establish behavioral parity.
+
+## Automation tool-name inventory
+
+At the pinned revisions, the literal `t("name", ...)` definitions in `crates/automation/src/tools.rs` contain 152 local names and 233 upstream names: 89 upstream-only names and 8 local-only names. This is a name comparison, not an audit of behavior or schemas; an absent tool name does not establish that its underlying feature is absent, and a shared name does not establish parity.
+
+- **accessibility**: `accessibility_autotag_apply`, `accessibility_autotag_form_fields`, `accessibility_autotag_preview`, `accessibility_find_untagged`, `accessibility_layout_table_to_blocks`, `accessibility_mark_tag_artifact`, `accessibility_mark_untagged_artifact`, `accessibility_move_tag`, `accessibility_review_html`, `accessibility_review_load`, `accessibility_review_record`, `accessibility_review_save`, `accessibility_set_tag_property`, `accessibility_tag_content`, `accessibility_tags`
+- **attachment**: `attachment_add`, `attachment_delete`, `attachment_edit`
+- **bookmark**: `bookmark_copy`, `bookmark_export`, `bookmark_from_text_styles`, `bookmark_import`, `bookmark_set_style`, `bookmark_suggest`
+- **comment**: `comment_popup`
+- **comments**: `comments_copy`, `comments_paste`
+- **content**: `content_copy`
+- **doc**: `doc_audit_redactions`, `doc_backdrops`, `doc_batch`, `doc_bates_multi`, `doc_convert_colours`, `doc_convert_spots`, `doc_fix_hairlines`, `doc_header_footers`, `doc_printer_marks`, `doc_rename`, `doc_rename_ink`
+- **form**: `form_add_field_table`, `form_calculation_order`, `form_copy_field`, `form_focus`
+- **image**: `image_hit`
+- **js**: `js_advance`, `js_event`, `js_page`
+- **layer**: `layer_set`
+- **link**: `link_open`, `link_run_javascript`
+- **measure**: `measure_angle`, `measure_diameter`, `measure_group_add`, `measure_group_assign`, `measure_group_delete`, `measure_group_rename`, `measure_groups`, `measure_radius`
+- **model**: `model_add`, `model_render`
+- **object**: `object_copy`, `object_paste`
+- **ocr**: `ocr_dictionary`, `ocr_engines`, `ocr_models`, `ocr_review_apply`, `ocr_words`
+- **page**: `page_enhance_camera`, `page_enhance_scan`, `page_template_set_hidden`, `page_template_spawn`, `page_templates`, `page_transition_set`
+- **print**: `print_color_profiles`, `print_inks`, `print_readiness`
+- **printer**: `printer_papers`
+- **standards**: `standards_remove_id`
+- **text**: `text_edit_layout`, `text_font_files`, `text_font_import`, `text_fonts`, `text_prepare`, `text_replace`, `text_script`, `text_styles`, `text_word_count`
+- **view**: `view_reading_colors`
+- **xfa**: `xfa_to_static`
+
+Local-only names that a replacement must preserve or deliberately migrate: `batch_expand`, `batch_plan`, `form_completion`, `form_regenerate_appearances`, `form_run_button`, `limits_status`, `policy_status`, `redact_list`.
