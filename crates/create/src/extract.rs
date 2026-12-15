@@ -126,6 +126,11 @@ fn image(doc: &Document, s: &Stream) -> Result<(&'static str, Vec<u8>), String> 
     // (§7.4: the chain runs in order, so those stages come before the codec). `FlateDecode` in
     // front of a JPEG is common — producers compress an already-compressed stream — and the JPEG
     // itself is still intact underneath.
+    // Reject oversized chains before `filters` allocates a vector for every entry. Even a
+    // JPEG that could otherwise be exported as-is must not bypass the decoder's chain limit.
+    if matches!(s.dict.get(b"Filter"), Some(Object::Array(filters)) if filters.len() > pdfcraft_filters::MAX_CHAIN) {
+        return Err(format!("/Filter lists more than {} filters", pdfcraft_filters::MAX_CHAIN));
+    }
     let chain = s.filters();
     // The codecs this build cannot decode are named first, so their reason is the one reported
     // rather than a peeling failure (`/Crypt` is dropped from `chain` — it is applied on load).

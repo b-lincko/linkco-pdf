@@ -688,6 +688,24 @@ fn soft_masks_of_another_size_and_stencil_and_colour_key_masks_become_alpha() {
 }
 
 #[test]
+fn image_export_rejects_an_oversized_filter_chain() {
+    let mut doc = Document::new_empty();
+    let mut single = image_dict(1, 1, "DeviceGray", 8);
+    single.set(b"Subtype".to_vec(), Object::name("Image"));
+    single.set(b"Filter".to_vec(), Object::name("DCTDecode"));
+    let jpeg = doc.add(Object::Stream(Stream::from_raw(single, vec![0xff, 0xd8])));
+    assert_eq!(image_file(&doc, jpeg).unwrap().0, "jpg");
+    for count in [pdfcraft_filters::MAX_CHAIN + 1, 4_000] {
+        let mut dict = image_dict(1, 1, "DeviceGray", 8);
+        dict.set(b"Subtype".to_vec(), Object::name("Image"));
+        dict.set(b"Filter".to_vec(), Object::Array(vec![Object::name("DCTDecode"); count]));
+        let image = doc.add(Object::Stream(Stream::from_raw(dict, vec![0xff, 0xd8])));
+        let error = image_file(&doc, image).unwrap_err();
+        assert!(error.contains("/Filter lists more than"), "{error}");
+    }
+}
+
+#[test]
 fn damaged_masks_and_sizes_never_panic() {
     for (w, h, mw, mh, data) in [(4, 2, -3, 1, vec![]), (4, 2, i64::MAX, 2, vec![0; 8]), (-4, 2, 4, 2, vec![0; 8]), (4, 2, 4, 2, vec![])] {
         let mut doc = from_images(&[("flat.png".into(), png_bytes(false))]).unwrap();
