@@ -17,6 +17,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = "f011075313f596862085764cbcdf9438df7f3ae2"
+PATCHES = (ROOT / "integration/upstream-patches/0001-structured-tool-errors.patch",)
 
 
 def unpack(archive: Path, target: Path) -> None:
@@ -42,7 +43,22 @@ def unpack(archive: Path, target: Path) -> None:
                 raise ValueError(f"unsupported archive member: {name!r}")
 
 
-def prepare(root: Path, target: Path, revision: str = UPSTREAM) -> None:
+def apply_ports(target: Path, patches: tuple[Path, ...] = PATCHES) -> None:
+    """Apply the reviewed series only to the exact upstream baseline."""
+    marker = (target / ".integration-source").read_text(encoding="utf-8").strip()
+    if marker != UPSTREAM:
+        raise ValueError("patches require the pinned upstream revision")
+    for patch in patches:
+        for check in (True, False):
+            command = ["git", "apply", "--no-index"]
+            if check:
+                command.append("--check")
+            result = subprocess.run(command + [str(patch.resolve())], cwd=target, capture_output=True, text=True, check=False)
+            if result.returncode:
+                raise RuntimeError(f"cannot apply {patch.name}: {result.stderr.strip()}")
+
+
+def prepare(root: Path, target: Path, revision: str = UPSTREAM, *, with_ports: bool = False) -> None:
     """Create a new tree; never replace an existing path or alter the current checkout."""
     target.parent.mkdir(parents=True, exist_ok=True)
     # mkdir is exclusive, including for symlinks; failure cannot remove an existing tree.
@@ -61,6 +77,8 @@ def prepare(root: Path, target: Path, revision: str = UPSTREAM) -> None:
                 raise RuntimeError(f"git archive failed for {revision}: {result.stderr.strip()}")
             unpack(archive, target)
         (target / ".integration-source").write_text(f"{revision}\n", encoding="utf-8")
+        if with_ports:
+            apply_ports(target)
     except BaseException:
         shutil.rmtree(target)
         raise
@@ -69,14 +87,16 @@ def prepare(root: Path, target: Path, revision: str = UPSTREAM) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", type=Path, default=ROOT / ".cache" / "upstream-integration" / UPSTREAM[:12])
+    parser.add_argument("--apply-ports", action="store_true", help="apply the partial fork-port patch series")
     args = parser.parse_args()
     target = args.dest.absolute()
     try:
-        prepare(ROOT, target)
+        prepare(ROOT, target, with_ports=args.apply_ports)
     except (OSError, RuntimeError, ValueError, tarfile.TarError) as error:
         print(f"Cannot prepare upstream tree: {error}", file=sys.stderr)
         return 1
-    print(f"Prepared {UPSTREAM} at {target}; no fork changes have been merged.")
+    status = "partial fork-port patches applied" if args.apply_ports else "no fork changes have been applied"
+    print(f"Prepared {UPSTREAM} at {target}; {status}.")
     return 0
 
 

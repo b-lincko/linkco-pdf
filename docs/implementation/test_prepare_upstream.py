@@ -79,6 +79,25 @@ class PrepareUpstreamTests(unittest.TestCase):
                 prep.prepare(root, target)
             self.assertEqual((target / "keep").read_text(), "important")
 
+    def test_patch_series_checks_revision_and_does_not_reapply(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".integration-source").write_text(prep.UPSTREAM + "\n")
+            (root / "example.txt").write_text("old\n")
+            patch = root.parent / (root.name + ".patch")
+            try:
+                patch.write_text("--- a/example.txt\n+++ b/example.txt\n@@ -1 +1 @@\n-old\n+new\n")
+                prep.apply_ports(root, (patch,))
+                self.assertEqual((root / "example.txt").read_text(), "new\n")
+                with self.assertRaises(RuntimeError):
+                    prep.apply_ports(root, (patch,))
+                self.assertEqual((root / "example.txt").read_text(), "new\n")
+                (root / ".integration-source").write_text("wrong\n")
+                with self.assertRaises(ValueError):
+                    prep.apply_ports(root, (patch,))
+            finally:
+                patch.unlink(missing_ok=True)
+
     def test_failed_archive_removes_only_new_target(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

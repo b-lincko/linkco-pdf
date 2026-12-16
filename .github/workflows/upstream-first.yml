@@ -1,0 +1,38 @@
+name: Upstream-first port checks
+
+on:
+  pull_request:
+    paths:
+      - 'integration/upstream-patches/**'
+      - 'docs/implementation/prepare_upstream.py'
+      - '.github/workflows/upstream-first.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-first-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  staged-port:
+    name: Test staged upstream ports (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned upstream snapshot
+        run: git fetch --no-tags --depth=1 https://github.com/storytold/pdfcraft.git f011075313f596862085764cbcdf9438df7f3ae2
+      - name: Prepare upstream with partial port series
+        run: python3 docs/implementation/prepare_upstream.py --apply-ports
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test stable tool error kinds
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --lib failure_kinds_are_stable
+      - name: Test MCP structured tool errors
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --lib automation_failures_have_machine_readable_kinds

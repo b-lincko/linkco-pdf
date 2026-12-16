@@ -28,12 +28,27 @@ replace an existing directory, rejects archive links and unsafe paths, and remov
 output if extraction fails. The directory is disposable, ignored by Git and excluded from Arena
 snapshots; regenerate it as needed. The pinned commit must be available locally; if it is missing,
 fetch it from `https://github.com/storytold/pdfcraft.git` before running the script. This staging
-copy contains upstream code only: no fork functionality has been ported into it yet.
+copy contains upstream code only by default. To create a new staging copy with the partial port
+series applied, run:
+
+```sh
+python3 docs/implementation/prepare_upstream.py --apply-ports --dest .cache/upstream-integration/with-ports
+```
+
+The first patch in `integration/upstream-patches/` adapts the fork's machine-readable tool-error
+kinds for upstream's reorganized automation crate. It adds structured MCP failures for normal
+session calls and the compact `tool_call` route, without changing upstream's JSON-RPC response to
+unknown direct tool names. The patch preserves upstream's three current error variants (`usage`,
+`unsupported`, and `failed`); fork-only `malformed`, `refused`, profiles, schema versioning, other
+compact/meta and extra-tool errors, and CLI exit-code behavior are **not** ported yet. This is a
+partial patch against the pinned upstream tree, not a merge into the fork's normal build. The
+`Upstream-first port checks` workflow fetches that exact revision and runs the staged Rust tests;
+results must be checked before relying on them.
 
 ## Integration order
 
-1. The reproducible, isolated upstream baseline above is prepared; keep the current fork commit
-   available for comparison. It is not yet an integrated or tested product. Do not claim the merge
+1. The reproducible, isolated upstream baseline and first partial port above are prepared; keep the
+   current fork commit available for comparison. It is not yet an integrated or tested product. Do not claim the merge
    is complete while conflicts or feature ports remain.
 2. Reconcile workspace dependencies, lockfile, licensing/attribution and CI first. Preserve the
    fork's security and compatibility fixes or establish that upstream already includes equivalents.
