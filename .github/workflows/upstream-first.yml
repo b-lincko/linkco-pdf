@@ -37,7 +37,12 @@ jobs:
           workspaces: .cache/upstream-integration/f011075313f5 -> target
       - name: Check formatting of ported modules
         working-directory: .cache/upstream-integration/f011075313f5
-        run: rustfmt --check --edition 2024 crates/automation/src/error.rs crates/automation/src/mcp.rs
+        run: |
+          if ! rustfmt --check --edition 2024 crates/automation/src/error.rs crates/automation/src/mcp.rs > /tmp/port-fmt.log 2>&1; then
+            diff_text="$(head -c 8000 /tmp/port-fmt.log | sed -e 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+            printf '::error title=Upstream port formatting::%s\n' "$diff_text"
+            exit 1
+          fi
       - name: Test stable tool error kinds
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib failure_kinds_are_stable
