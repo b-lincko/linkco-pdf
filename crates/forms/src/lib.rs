@@ -1133,7 +1133,7 @@ pub enum Appearances {
     Missing,
     /// The widget had an `/AP` that does not match what the field would draw now.
     Stale,
-    /// A button's icon or a signature's mark is not drawn from the field's value; left alone.
+    /// A button, check box, radio button, or signature needs a different appearance; left alone.
     Unsupported,
 }
 
@@ -1158,9 +1158,10 @@ impl Regenerated {
 ///
 /// Only an appearance that is missing or does not match what would be drawn is replaced: a widget
 /// whose `/AP` is already what this would draw keeps it, so nothing changes on a second run and an
-/// appearance a producer made more carefully than this code can is left alone. A button's icon and
-/// a signature's mark are not drawn from a value, so those widgets are reported
-/// [`Appearances::Unsupported`] and left as they are. `names` limits the work to those fields
+/// appearance a producer made more carefully than this code can is left alone. Push buttons,
+/// check boxes, radio buttons and signatures need different appearance handling and are reported
+/// [`Appearances::Unsupported`] and left as they are. In particular, a check box or radio button's
+/// normal appearance is a dictionary of states, not a single text appearance stream. `names` limits the work to those fields
 /// (all when `None`), and a name that is not a field is an error.
 pub fn regenerate(doc: &mut Document, names: Option<&[String]>) -> Result<Regenerated, FormError> {
     let all = fields(doc);
@@ -1175,8 +1176,9 @@ pub fn regenerate(doc: &mut Document, names: Option<&[String]>) -> Result<Regene
     let chosen: Vec<Field> = all.iter().filter(|f| names.is_none_or(|n| n.contains(&f.name))).cloned().collect();
     let mut widgets = Vec::new();
     for f in &chosen {
-        // A button's icon and a signature's mark are not the field's value drawn from `/DA`.
-        if matches!(f.kind, FieldKind::PushButton | FieldKind::Signature) {
+        // A check box or radio button needs its /AP /N state dictionary for future toggles.
+        // Replacing it with a text stream destroys the off/on appearances.
+        if matches!(f.kind, FieldKind::PushButton | FieldKind::CheckBox | FieldKind::Radio | FieldKind::Signature) {
             widgets.extend(f.widgets.iter().map(|_| (f.name.clone(), Appearances::Unsupported)));
             continue;
         }

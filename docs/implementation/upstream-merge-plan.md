@@ -73,8 +73,11 @@ model, preserving the result shape, required-field and tab-order rules; its edit
 save/reopen regression passed in [CI run 49796268845](https://github.com/b-lincko/linkco-pdf/actions/runs/49796268845).
 The eighth patch restores the fork's forms and session completion APIs, makes the automation tool
 use the shared implementation, and carries over the fork's regression suite with an added API parity
-test. CI for that patch is pending. Form appearance regeneration and push button behavior remain
-unported.
+test. The complete staged suite passed in [CI run 49803617616](https://github.com/b-lincko/linkco-pdf/actions/runs/49803617616).
+Form appearance regeneration and push button behavior remain unported. The fork's regeneration
+previously replaced check-box and radio-button state dictionaries with a single appearance stream;
+the fork now leaves those widgets unchanged and reports them as unsupported. A future port must
+preserve their state dictionaries rather than reproducing that data-loss bug.
 
 ## Integration order
 
