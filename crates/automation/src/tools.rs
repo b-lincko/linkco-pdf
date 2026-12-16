@@ -218,7 +218,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc"],
             )),
-        t("text_find", "Find text", "Find a phrase (case-insensitive, whitespace-normalised) and return each match with its page and line rectangles in points (origin top-left). Resume an incomplete search with the returned next cursor; use the same document and query. Match text over 64 KiB is truncated; responses contain at most 8 MiB of match text.")
+        t("text_find", "Find text", "Find a phrase (case-insensitive, whitespace-normalised) and return each match with its page and line rectangles in points (origin top-left). Resume an incomplete search with the returned next cursor; use the same document and query. Match text over 64 KiB is truncated; responses contain at most 8 MiB of match text. Page extraction failures are reported in warnings and make complete false.")
             .ro()
             .cmd("edit.find")
             .with(schema(json!({ "doc": doc(), "query": { "type": "string", "minLength": 1 }, "limit": { "type": "integer", "minimum": 1, "description": "Maximum matches (default 500)." },

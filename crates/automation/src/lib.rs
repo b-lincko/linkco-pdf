@@ -48,6 +48,9 @@ pub use policy::{Policy, Profile};
 pub use schema::TOOL_SCHEMA_VERSION;
 pub use tools::{ToolDef, tools};
 
+type ExtractedPageTexts = Vec<(usize, std::result::Result<PageText, String>)>;
+type CachedPageTexts = Vec<(usize, std::result::Result<Arc<PageText>, String>)>;
+
 // Search response budgets cover returned text, not glyph geometry or transient extraction.
 const FIND_MAX_MATCH_TEXT_BYTES: usize = 64 << 10;
 const FIND_MAX_RESPONSE_TEXT_BYTES: usize = 8 << 20;
@@ -1647,6 +1650,19 @@ impl Automation {
 
     /// The text of `pages` (0-based), from the cache or extracted in parallel.
     fn page_texts(&mut self, id: DocId, pages: &[usize]) -> Result<Vec<Arc<PageText>>> {
+        self.page_text_results(id, pages, &mut extract_parallel)?
+            .into_iter()
+            .map(|(page, text)| text.map_err(|e| failed(format!("page {}: {e}", page + 1))))
+            .collect()
+    }
+
+    /// Keep failures per page so search can report them without discarding other results.
+    fn page_text_results(
+        &mut self,
+        id: DocId,
+        pages: &[usize],
+        extract: &mut impl FnMut(&Arc<Vec<u8>>, Option<Arc<str>>, &[usize], usize) -> ExtractedPageTexts,
+    ) -> Result<CachedPageTexts> {
         let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
         let bytes = doc.bytes.clone();
         let page_count = doc.info.pages.len();
@@ -1655,13 +1671,11 @@ impl Automation {
             return Err(failed(format!("page {} has no text", page + 1)));
         }
         self.texts.prepare(id, &bytes);
-        // Keep this call's pages independently of the shared cache. Inserting a later page can
-        // evict an earlier one, and an oversized page is deliberately not retained at all.
-        let mut active: HashMap<usize, Arc<PageText>> = HashMap::new();
+        let mut active: HashMap<usize, std::result::Result<Arc<PageText>, String>> = HashMap::new();
         let mut missing = Vec::new();
         for &page in pages {
             if let Some(text) = self.texts.get(id, page) {
-                active.insert(page, text);
+                active.insert(page, Ok(text));
             } else {
                 missing.push(page);
             }
@@ -1669,13 +1683,15 @@ impl Automation {
         missing.sort_unstable();
         missing.dedup();
         if !missing.is_empty() {
-            for (page, text) in extract_parallel(&bytes, password, &missing, self.resources.limits().workers) {
-                let text = Arc::new(text.map_err(|e| failed(format!("page {}: {e}", page + 1)))?);
-                self.texts.insert(id, page, &bytes, text.clone());
+            for (page, text) in extract(&bytes, password, &missing, self.resources.limits().workers) {
+                let text = text.map(Arc::new);
+                if let Ok(text) = &text {
+                    self.texts.insert(id, page, &bytes, text.clone());
+                }
                 active.insert(page, text);
             }
         }
-        pages.iter().map(|p| active.get(p).cloned().ok_or_else(|| failed(format!("page {} has no text", p + 1)))).collect()
+        Ok(pages.iter().map(|p| (*p, active.get(p).cloned().unwrap_or_else(|| Err("text extraction did not return a result".into())))).collect())
     }
 
     fn text_extract(&mut self, a: &Args) -> Result<Value> {
@@ -1697,6 +1713,14 @@ impl Automation {
     }
 
     fn text_find(&mut self, a: &Args) -> Result<Value> {
+        self.text_find_with(a, &mut extract_parallel)
+    }
+
+    fn text_find_with(
+        &mut self,
+        a: &Args,
+        extract: &mut impl FnMut(&Arc<Vec<u8>>, Option<Arc<str>>, &[usize], usize) -> ExtractedPageTexts,
+    ) -> Result<Value> {
         let doc = self.doc(a)?;
         let (id, n) = (doc.id, doc.info.pages.len());
         let query = a.str("query")?;
@@ -1712,11 +1736,29 @@ impl Automation {
         let mut next = None;
         let mut stopped = false;
         let mut response_text = 0usize;
+        let mut warnings = Vec::new();
+        let mut warning_count = 0usize;
         let (mut first, mut batch) = (start, 1usize);
         'pages: while first < n {
             let end = first.saturating_add(batch).min(n);
-            let texts = self.page_texts(id, &(first..end).collect::<Vec<_>>())?;
-            for (page, text) in (first..end).zip(texts.iter()) {
+            let texts = self.page_text_results(id, &(first..end).collect::<Vec<_>>(), extract)?;
+            for (page, text) in texts {
+                let text = match text {
+                    Ok(text) => text,
+                    Err(mut error) => {
+                        warning_count += 1;
+                        if warnings.len() < 100 {
+                            let mut end = error.len().min(1024);
+                            while !error.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            let truncated = end < error.len();
+                            error.truncate(end);
+                            warnings.push(json!({ "page": page + 1, "error": error, "error_truncated": truncated }));
+                        }
+                        continue;
+                    }
+                };
                 let skip_here = if page == start { skip } else { 0 };
                 let needed = limit.saturating_sub(matches.len()).saturating_add(usize::from(!stop_at_limit));
                 for (index, range) in text.find_opts_window(query, false, false, skip_here, needed).into_iter().enumerate() {
@@ -1748,7 +1790,8 @@ impl Automation {
                 batch = batch.saturating_mul(2).min(32);
             }
         }
-        let mut result = json!({ "query": query, "count": matches.len(), "complete": next.is_none(), "matches": matches });
+        let mut result = json!({ "query": query, "count": matches.len(), "complete": next.is_none() && warning_count == 0, "matches": matches,
+            "warnings_truncated": warning_count > warnings.len(), "warning_count": warning_count, "warnings": warnings });
         if let Some(next) = next {
             result["next"] = next;
         }
@@ -2284,6 +2327,29 @@ fn write_atomic_using(
 mod tests {
     use super::*;
     use pdfcraft_platform::staging::STAGING_ATTEMPTS;
+
+    #[test]
+    fn text_find_reports_failed_pages_and_does_not_cache_failures() {
+        let mut automation = Automation::new();
+        let request = json!({ "from": "blank", "pages": 2 });
+        let doc = automation.doc_create(&Args(&request)).unwrap()["doc"].as_u64().unwrap();
+        let search = json!({ "doc": doc, "query": "x" });
+        let mut extract = |_: &Arc<Vec<u8>>, _: Option<Arc<str>>, pages: &[usize], _: usize| {
+            pages.iter().map(|&p| (p, if p == 0 { Err(format!("{}é", "x".repeat(1023))) } else { Ok(PageText::default()) })).collect()
+        };
+        let out = automation.text_find_with(&Args(&search), &mut extract).unwrap();
+        assert_eq!(out["complete"], false);
+        assert_eq!(out["warning_count"], 1);
+        assert_eq!(out["warnings"][0]["page"], 1);
+        assert_eq!(out["warnings"][0]["error_truncated"], true);
+        assert_eq!(out["warnings"][0]["error"].as_str().unwrap().len(), 1023);
+        let mut successful = |_: &Arc<Vec<u8>>, _: Option<Arc<str>>, pages: &[usize], _: usize| {
+            pages.iter().map(|&p| (p, Ok(PageText::default()))).collect()
+        };
+        let retry = automation.text_find_with(&Args(&search), &mut successful).unwrap();
+        assert_eq!(retry["complete"], true);
+        assert_eq!(retry["warning_count"], 0);
+    }
 
     #[test]
     fn search_match_text_clips_on_utf8_boundaries() {

@@ -1096,7 +1096,7 @@ milestone = ""
 # The command-line/MCP tool table: its schema version (docs/api-stability.md promises what
 # a version number means) and its size. read_only tools change nothing; destructive tools
 # can overwrite a file or remove content and need an approval under the project profile.
-schema_version = "1.6"
+schema_version = "1.7"
 tool_count = 153
 read_only_count = 43
 destructive_count = 22

@@ -5,6 +5,16 @@ our `59310a5a220b77356200ab095e941e0722aac1b1` and upstream
 [`f2e22ce763718fa69297d8e0c622a63b1c76ea1c`](https://github.com/storytold/pdfcraft/commit/f2e22ce763718fa69297d8e0c622a63b1c76ea1c).
 The previous upstream survey ended at `86730ed1`; the upstream branch continues to move.
 
+## Refresh after PR #12
+
+The branch was fast-forwarded to merge commit `419bc244700700b18e72d7d3f21f6d1bb8a85056`.
+Upstream `main` was refreshed at `f011075313f596862085764cbcdf9438df7f3ae2` (182 commits
+beyond the prior pin). Its tree differs from the merged local tree in 2,113 paths; this is not a
+count of missing features. Its Rust 1.95 workspace and craft-libs facade differ substantially from
+our 1.90 workspace. The prior inventory below remains pinned to `f2e22ce`, not the refreshed head.
+Blind replacement or an unreviewed wholesale merge would risk losing fork-specific functionality;
+the requested complete integration remains in progress.
+
 ## Scale and constraints
 
 A direct tree comparison reports 2,108 changed paths, with 627,117 inserted and 264,333
@@ -63,11 +73,12 @@ dependency changes must therefore be reviewed along with each port.
   bounded batches and returns `complete` and a `next` cursor when matches exceed the requested
   limit. `start_page`, `skip`, and `stop_at_limit` support resumption, and the renderer no longer
   retains skipped or excess match ranges. The stop-early mode reads one page at a time. Existing
-  extraction errors still fail the whole request; unlike upstream this does not yet add per-page
-  warnings or bound the flattened text of an individual page. Match text is clipped to 64 KiB at
+  extraction failures are reported as bounded per-page warnings and are not cached, leaving
+  `complete` false. This does not bound the flattened text of an individual page. Match text is clipped to 64 KiB at
   a UTF-8 boundary and total returned match text to 8 MiB, with `text_truncated` and a continuation
   cursor respectively. These budgets do not cover match rectangles or transient allocations.
-  Cursor validity assumes the document and query are unchanged between calls. Schema version is 1.6.
+  Cursor validity assumes the document and query are unchanged between calls. Schema version is 1.7;
+  warning behavior is awaiting Rust CI.
 - **Separate conversion no-clobber publication — implemented, awaiting Rust tests.** Adapted the
   no-replace behavior from upstream commit [149ede00](https://github.com/storytold/pdfcraft/commit/149ede00).
   Converted bytes are staged and flushed, then linked atomically to the first free output name;
