@@ -112,7 +112,8 @@ pub fn why_not(tool: &str) -> Option<&'static str> {
         | "fill_sign_add"
         | "js_enabled"
         | "js_run"
-        | "comments_hide" => SESSION,
+        | "comments_hide"
+        | "layer_set" => SESSION,
         // Needs something in the document the shared fixture does not build.
         "bookmark_rename"
         | "bookmark_delete"

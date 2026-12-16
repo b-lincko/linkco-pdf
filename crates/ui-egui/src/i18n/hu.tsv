@@ -669,7 +669,7 @@
 	Centre	Középre
 	Align right	Jobbra igazítás
 	Justify	Sorkizárás
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Szabványos betűtípusok; a Windows-1252-n kívüli szöveg még nem támogatott.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Szabványos betűtípusok, a görög és cirill betűk a mellékelt betűtípusokból; más írásrendszerek még nem támogatottak.
 	Edit image	Kép szerkesztése
 	Rotate counterclockwise	Forgatás az óramutató járásával ellentétesen
 	Rotate clockwise	Forgatás az óramutató járásával megegyezően
@@ -1098,7 +1098,7 @@
 	Hidden text	Rejtett szöveg
 	Hidden layers	Rejtett rétegek
 	Links, actions and JavaScripts	Hivatkozások, műveletek és JavaScriptek
-	Private data of other applications	Más alkalmazások privát adatai
+	Private data of other applications and page thumbnails	Más alkalmazások privát adatai és oldalak bélyegképei
 	None found	Nem található
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	Az űrlapmezők beégnek: az értékeik láthatók maradnak. A mentés újraírja az egész fájlt.
 	Remove	Eltávolítás
@@ -2103,7 +2103,7 @@ action wizard	Start	Indítás
 	Reverse open arrow	Fordított nyitott nyíl
 	Reverse closed arrow	Fordított zárt nyíl
 	Slash	Perjel
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	A szabványos betűtípusok nem tudják megjeleníteni ezt: „{c}” ({code}). Egyelőre csak nyugat-európai karakterek adhatók hozzá szövegként.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	A szabványos betűtípusok nem tudják megjeleníteni ezt: „{c}” ({code}). Ez a karakter egyelőre nem adható hozzá szövegként.
 	Larger pages	Nagyobb oldalak
 	Smaller pages	Kisebb oldalak
 	Reset page size	Oldalméret visszaállítása
@@ -2255,3 +2255,4 @@ key	Space	Szóköz
 	Print cancelled: nothing was sent to {printer}	A nyomtatás megszakítva: semmi nem került a(z) {printer} nyomtatóra
 	Waiting its turn	Vár a sorára
 	The job was cancelled before it started	A feladat a kezdés előtt megszakítva
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Szabványos betűtípusok, az oldal saját betűtípusai, valamint görög és cirill a mellékelt betűtípusokból; más írásrendszerek még nem támogatottak.

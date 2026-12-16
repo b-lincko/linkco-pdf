@@ -43,10 +43,11 @@ use crate::tools::{ToolDef, tools};
 /// `include_hidden`, `follow_links`) plus the `batch_expand` tool that reports what they would
 /// cover; 1.3 a plan's per-file `problem` — the same word a failed call carries, before the run;
 /// and 1.4 the approval a plan carries (`approval`), the `approve_token` argument the two batch
-/// writers accept, and their `approved` answer. All four are additive — an optional argument, a
-/// new tool, new result fields — so the minor moves and a caller written for 1.0 keeps working,
+/// writers accept, and their `approved` answer. 1.5 adds the `layer_set` view tool; 1.6 adds
+/// text search continuation arguments and result fields. These are
+/// additive — optional arguments, new tools and result fields — so a caller written for 1.0 keeps working,
 /// which is what `docs/api-stability.md` promises.
-pub const TOOL_SCHEMA_VERSION: &str = "1.4";
+pub const TOOL_SCHEMA_VERSION: &str = "1.6";
 
 /// The whole table as one document, with the version that names it.
 ///

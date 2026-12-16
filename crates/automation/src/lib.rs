@@ -19,6 +19,7 @@ mod conventions;
 pub mod examples;
 mod folder;
 mod forms;
+mod layers;
 mod limits;
 mod links;
 #[cfg(feature = "mcp")]
@@ -30,6 +31,7 @@ mod printing;
 mod redact;
 pub mod schema;
 mod signing;
+mod text_cache;
 mod tools;
 
 use std::collections::HashMap;
@@ -45,6 +47,20 @@ pub use limits::{Budget, Limits, MAX_DEPTH, MAX_EXCLUDES, MAX_FILES, MIB};
 pub use policy::{Policy, Profile};
 pub use schema::TOOL_SCHEMA_VERSION;
 pub use tools::{ToolDef, tools};
+
+// Search response budgets cover returned text, not glyph geometry or transient extraction.
+const FIND_MAX_MATCH_TEXT_BYTES: usize = 64 << 10;
+const FIND_MAX_RESPONSE_TEXT_BYTES: usize = 8 << 20;
+
+fn clip_match_text(mut text: String) -> (String, bool) {
+    let mut end = FIND_MAX_MATCH_TEXT_BYTES.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let truncated = end < text.len();
+    text.truncate(end);
+    (text, truncated)
+}
 
 /// One piece of a tool's result.
 #[derive(Clone, Debug, PartialEq)]
@@ -156,17 +172,14 @@ const MAX_DPI: f64 = 600.0;
 const BOOKMARK_PAGE: usize = 100;
 const MAX_BOOKMARK_PAGE: usize = 1000;
 
-/// Page texts of one document version: (the working bytes, one slot per page).
-type TextCache = (Arc<Vec<u8>>, Vec<Option<Arc<PageText>>>);
-
 /// A headless PdfCraft session driven by tool calls.
 pub struct Automation {
     session: Session,
     root: Option<PathBuf>,
     /// Synchronous renderers, rebuilt when a document's working bytes change.
     renderers: HashMap<DocId, (Arc<Vec<u8>>, PageRenderer)>,
-    /// Extracted page text per document version (the working bytes it was taken from).
-    texts: HashMap<DocId, TextCache>,
+    /// Bounded, session-wide extracted page text, keyed by document and version.
+    texts: text_cache::TextCache,
     /// What this session may do, decided where it was started (`crate::Policy`, REC-B09).
     policy: Policy,
     /// How much it may read, write and do at once (`crate::Budget`, REC-B07). Shared with the
@@ -186,7 +199,7 @@ impl Automation {
             session: Session::new(),
             root: None,
             renderers: HashMap::new(),
-            texts: HashMap::new(),
+            texts: text_cache::TextCache::default(),
             policy: Policy::default(),
             resources: Arc::new(Budget::default()),
         }
@@ -244,6 +257,7 @@ impl Automation {
             "doc_open" => self.doc_open(&a)?,
             "doc_list" => json!({ "documents": self.session.docs().iter().map(summary).collect::<Vec<_>>() }),
             "doc_info" => info(self.doc(&a)?),
+            "layer_set" => self.layer_set(&a)?,
             "doc_close" => self.doc_close(&a)?,
             "doc_save" => self.doc_save(&a)?,
             "doc_set_info" => {
@@ -1381,8 +1395,7 @@ impl Automation {
             out.push(match converted {
                 Ok((pdfcraft_engine::SourceKind::Pdf, ..)) => json!({ "path": p, "skipped": "already a PDF" }),
                 Ok((_, stem, pdf)) => {
-                    let target = unused(&dir, &stem);
-                    self.resources.write(&target, &pdf)?;
+                    let target = self.resources.write_unique(&dir, &stem, &pdf)?;
                     json!({ "path": p, "output": target.to_string_lossy(), "bytes": pdf.len() })
                 }
                 Err(e) => json!({ "path": p, "error": e }),
@@ -1594,7 +1607,11 @@ impl Automation {
     fn renderer(&mut self, id: DocId) -> Result<&mut PageRenderer> {
         let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
         let fresh = || {
-            let config = RenderConfig { password: doc.password.as_deref().map(Arc::from), ..Default::default() };
+            let config = RenderConfig {
+                password: doc.password.as_deref().map(Arc::from),
+                layers: Arc::new(doc.info.layers.iter().map(|l| (l.id.0 as i32, l.id.1 as i32, l.visible)).collect()),
+                ..Default::default()
+            };
             (doc.display.clone(), PageRenderer::new(doc.display.clone(), config))
         };
         let entry = self.renderers.entry(id).or_insert_with(fresh);
@@ -1631,22 +1648,34 @@ impl Automation {
     /// The text of `pages` (0-based), from the cache or extracted in parallel.
     fn page_texts(&mut self, id: DocId, pages: &[usize]) -> Result<Vec<Arc<PageText>>> {
         let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
-        let (bytes, n) = (doc.bytes.clone(), doc.info.pages.len());
+        let bytes = doc.bytes.clone();
+        let page_count = doc.info.pages.len();
         let password: Option<Arc<str>> = doc.password.as_deref().map(Arc::from);
-        let entry = self.texts.entry(id).or_insert_with(|| (bytes.clone(), Vec::new()));
-        if !Arc::ptr_eq(&entry.0, &bytes) || entry.1.len() != n {
-            *entry = (bytes.clone(), vec![None; n]);
+        if let Some(page) = pages.iter().find(|p| **p >= page_count) {
+            return Err(failed(format!("page {} has no text", page + 1)));
         }
-        let mut missing: Vec<usize> = pages.iter().copied().filter(|p| entry.1.get(*p).is_some_and(Option::is_none)).collect();
-        missing.sort_unstable();
-        missing.dedup();
-        for (p, text) in extract_parallel(&bytes, password, &missing, self.resources.limits().workers) {
-            let text = Arc::new(text.map_err(|e| failed(format!("page {}: {e}", p + 1)))?);
-            if let Some(slot) = entry.1.get_mut(p) {
-                *slot = Some(text);
+        self.texts.prepare(id, &bytes);
+        // Keep this call's pages independently of the shared cache. Inserting a later page can
+        // evict an earlier one, and an oversized page is deliberately not retained at all.
+        let mut active: HashMap<usize, Arc<PageText>> = HashMap::new();
+        let mut missing = Vec::new();
+        for &page in pages {
+            if let Some(text) = self.texts.get(id, page) {
+                active.insert(page, text);
+            } else {
+                missing.push(page);
             }
         }
-        pages.iter().map(|p| entry.1.get(*p).cloned().flatten().ok_or_else(|| failed(format!("page {} has no text", p + 1)))).collect()
+        missing.sort_unstable();
+        missing.dedup();
+        if !missing.is_empty() {
+            for (page, text) in extract_parallel(&bytes, password, &missing, self.resources.limits().workers) {
+                let text = Arc::new(text.map_err(|e| failed(format!("page {}: {e}", page + 1)))?);
+                self.texts.insert(id, page, &bytes, text.clone());
+                active.insert(page, text);
+            }
+        }
+        pages.iter().map(|p| active.get(p).cloned().ok_or_else(|| failed(format!("page {} has no text", p + 1)))).collect()
     }
 
     fn text_extract(&mut self, a: &Args) -> Result<Value> {
@@ -1671,18 +1700,62 @@ impl Automation {
         let doc = self.doc(a)?;
         let (id, n) = (doc.id, doc.info.pages.len());
         let query = a.str("query")?;
-        let limit = a.opt_int("limit")?.unwrap_or(500).max(1) as usize;
-        let texts = self.page_texts(id, &(0..n).collect::<Vec<_>>())?;
+        let limit = usize::try_from(a.opt_int("limit")?.unwrap_or(500).max(1)).unwrap_or(usize::MAX);
+        let start = match a.opt_int("start_page")? {
+            None => 0,
+            Some(p) if p >= 1 && usize::try_from(p).is_ok_and(|p| p <= n) => (p - 1) as usize,
+            Some(p) => return Err(ToolError::InvalidArgs(format!("start_page {p} is out of range: the document has {n} pages"))),
+        };
+        let skip = usize::try_from(a.opt_int("skip")?.unwrap_or(0).max(0)).unwrap_or(usize::MAX);
+        let stop_at_limit = a.opt_bool("stop_at_limit")?.unwrap_or(false);
         let mut matches = Vec::new();
-        'pages: for (p, text) in texts.iter().enumerate() {
-            for r in text.find(query) {
-                if matches.len() == limit {
-                    break 'pages;
+        let mut next = None;
+        let mut stopped = false;
+        let mut response_text = 0usize;
+        let (mut first, mut batch) = (start, 1usize);
+        'pages: while first < n {
+            let end = first.saturating_add(batch).min(n);
+            let texts = self.page_texts(id, &(first..end).collect::<Vec<_>>())?;
+            for (page, text) in (first..end).zip(texts.iter()) {
+                let skip_here = if page == start { skip } else { 0 };
+                let needed = limit.saturating_sub(matches.len()).saturating_add(usize::from(!stop_at_limit));
+                for (index, range) in text.find_opts_window(query, false, false, skip_here, needed).into_iter().enumerate() {
+                    let position = skip_here.saturating_add(index);
+                    if matches.len() == limit {
+                        next = Some(json!({ "start_page": page + 1, "skip": position }));
+                        break 'pages;
+                    }
+                    let (matched, truncated) = clip_match_text(text.text_of(range.clone()));
+                    if response_text.saturating_add(matched.len()) > FIND_MAX_RESPONSE_TEXT_BYTES && !matches.is_empty() {
+                        next = Some(json!({ "start_page": page + 1, "skip": position }));
+                        break 'pages;
+                    }
+                    response_text += matched.len();
+                    let mut found = json!({ "page": page + 1, "text": matched, "rects": text.line_rects(range) });
+                    if truncated {
+                        found["text_truncated"] = json!(true);
+                    }
+                    matches.push(found);
+                    if stop_at_limit && matches.len() == limit {
+                        next = Some(json!({ "start_page": page + 1, "skip": position.saturating_add(1) }));
+                        stopped = true;
+                        break 'pages;
+                    }
                 }
-                matches.push(json!({ "page": p + 1, "text": text.text_of(r.clone()), "rects": text.line_rects(r) }));
+            }
+            first = end;
+            if !stop_at_limit {
+                batch = batch.saturating_mul(2).min(32);
             }
         }
-        Ok(json!({ "query": query, "count": matches.len(), "matches": matches }))
+        let mut result = json!({ "query": query, "count": matches.len(), "complete": next.is_none(), "matches": matches });
+        if let Some(next) = next {
+            result["next"] = next;
+        }
+        if stop_at_limit {
+            result["stopped_at_limit"] = json!(stopped);
+        }
+        Ok(result)
     }
 
     fn command_list(&self, a: &Args) -> Result<Value> {
@@ -2113,13 +2186,40 @@ pub(crate) fn action_output(folder: &Path, name: &str, taken: &[PathBuf]) -> Pat
     (2..10_000u32).map(|n| child(folder, &format!("{stem} ({n}).pdf"))).find(|p| !p.exists() && !taken.contains(p)).unwrap_or(first)
 }
 
-/// `<stem>.pdf` in `dir`, or `<stem> (2).pdf` and so on when that name is taken.
-fn unused(dir: &Path, stem: &str) -> PathBuf {
+/// Publish complete bytes under the first free `<stem>.pdf`, `<stem> (2).pdf`, ... name.
+/// The hard link is an atomic no-replace operation: even a dangling symlink or a name taken
+/// after staging is treated as occupied. Filesystems without hard-link support return an error
+/// rather than falling back to an overwriting write.
+fn write_unique_atomic(dir: &Path, stem: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write as _;
     let first = child(dir, &format!("{stem}.pdf"));
-    if !first.exists() {
-        return first;
+    let name = first.file_name().ok_or_else(|| failed("output has no file name"))?.to_string_lossy();
+    let (temp, mut file) = create_staging(dir, &name, StagingName::SuffixThenTag, staging_suffixes()).map_err(failed)?;
+    let written = file.write_all(bytes).and_then(|()| sync_staged(&file, std::fs::File::sync_all));
+    drop(file);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(failed(e));
     }
-    (2..10_000u32).map(|n| child(dir, &format!("{stem} ({n}).pdf"))).find(|p| !p.exists()).unwrap_or(first)
+    let candidates = std::iter::once(first).chain((2..=10_000u32).map(|n| child(dir, &format!("{stem} ({n}).pdf"))));
+    for target in candidates {
+        match std::fs::hard_link(&temp, &target) {
+            Ok(()) => {
+                std::fs::remove_file(&temp).map_err(failed)?;
+                sync_dir(dir).map_err(failed)?;
+                return Ok(target);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // Windows can report an occupied destination as access denied.
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && target.symlink_metadata().is_ok() => {}
+            Err(e) => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(failed(e));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&temp);
+    Err(failed("all 10000 output names are occupied"))
 }
 
 /// Write via a temporary file in the same directory, then rename over the target.
@@ -2186,6 +2286,31 @@ mod tests {
     use pdfcraft_platform::staging::STAGING_ATTEMPTS;
 
     #[test]
+    fn search_match_text_clips_on_utf8_boundaries() {
+        let text = format!("{}éafter", "x".repeat(FIND_MAX_MATCH_TEXT_BYTES - 1));
+        let (clipped, truncated) = clip_match_text(text);
+        assert!(truncated);
+        assert_eq!(clipped.len(), FIND_MAX_MATCH_TEXT_BYTES - 1);
+        let (unchanged, truncated) = clip_match_text("short é".into());
+        assert!(!truncated);
+        assert_eq!(unchanged, "short é");
+    }
+
+    #[test]
+    fn text_results_survive_cache_bypass_and_keep_request_order() {
+        let mut automation = Automation::new();
+        automation.texts = text_cache::TextCache::new(0);
+        let request = json!({ "from": "blank", "pages": 2 });
+        let doc = automation.doc_create(&Args(&request)).unwrap()["doc"].as_u64().unwrap();
+        let texts = automation.page_texts(DocId(doc), &[1, 0, 1]).unwrap();
+        assert_eq!(texts.len(), 3);
+        assert!(texts.iter().all(|text| text.is_empty()));
+        assert!(Arc::ptr_eq(&texts[0], &texts[2]));
+        assert_eq!(automation.texts.len(), 0, "oversized results are returned, not retained");
+        assert!(automation.page_texts(DocId(doc), &[2]).is_err());
+    }
+
+    #[test]
     fn dot_dot_resolves_by_name_and_never_climbs_above_the_start() {
         let base = std::env::temp_dir();
         let l = |rel: &str| lexical(&base.join(rel));
@@ -2246,6 +2371,55 @@ mod tests {
 
     fn staged(dir: &Path, suffix: u64) -> PathBuf {
         dir.join(format!(".out.pdf.{suffix:016x}.pdfcraft-tmp"))
+    }
+
+    #[test]
+    fn unique_publication_never_replaces_concurrent_or_existing_outputs() {
+        let dir = staging_dir("unique-output");
+        std::fs::write(dir.join("report.pdf"), b"EXISTING").unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let (first, second) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                barrier.wait();
+                write_unique_atomic(&dir, "report", b"FIRST").unwrap()
+            });
+            let second = scope.spawn(|| {
+                barrier.wait();
+                write_unique_atomic(&dir, "report", b"SECOND").unwrap()
+            });
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(dir.join("report.pdf")).unwrap(), b"EXISTING");
+        assert_eq!(std::fs::read(&first).unwrap(), b"FIRST");
+        assert_eq!(std::fs::read(&second).unwrap(), b"SECOND");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "no temporary files left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unique_publication_treats_a_dangling_symlink_as_occupied() {
+        let dir = staging_dir("unique-symlink");
+        let link = dir.join("report.pdf");
+        let away = dir.join("outside.pdf");
+        std::os::unix::fs::symlink(&away, &link).unwrap();
+        let result = write_unique_atomic(&dir, "report", b"NEW").unwrap();
+        assert_eq!(result, dir.join("report (2).pdf"));
+        assert_eq!(std::fs::read(result).unwrap(), b"NEW");
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(!away.exists());
+    }
+
+    #[test]
+    fn unique_publication_enforces_the_output_budget_before_staging() {
+        let dir = staging_dir("unique-budget");
+        let budget = Budget::new(Limits { max_output_bytes: 1, ..Limits::default() });
+        assert!(matches!(budget.write_unique(&dir, "report", b"NO"), Err(ToolError::Refused(_))));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let output = budget.write_unique(&dir, "report", b"Y").unwrap();
+        assert_eq!(std::fs::read(output).unwrap(), b"Y");
+        assert_eq!(budget.json()["audit"]["bytes_written"], json!(1));
+        assert_eq!(budget.json()["audit"]["outputs_refused"], json!(1));
     }
 
     fn read(p: &Path) -> String {

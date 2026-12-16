@@ -66,6 +66,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Validate locked dependency resolution
+        if: runner.os == 'Linux'
+        run: cargo metadata --locked --format-version 1 --no-deps > /dev/null
+
       - name: Format
         if: runner.os == 'Linux'
         shell: bash

@@ -699,7 +699,7 @@
 	Centre	توسيط
 	Align right	محاذاة لليمين
 	Justify	ضبط
-	Standard fonts; text outside Windows-1252 isn't supported yet.	خطوط قياسية؛ النص خارج Windows-1252 غير مدعوم بعد.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	خطوط قياسية، واليونانية والسيريلية من الخطوط المرفقة؛ الكتابات الأخرى غير مدعومة بعد.
 	Edit image	تحرير الصورة
 	Rotate counterclockwise	تدوير عكس عقارب الساعة
 	Rotate clockwise	تدوير مع عقارب الساعة
@@ -1128,7 +1128,7 @@
 	Hidden text	النص المخفي
 	Hidden layers	الطبقات المخفية
 	Links, actions and JavaScripts	الروابط والإجراءات وسكربتات JavaScript
-	Private data of other applications	البيانات الخاصة بالتطبيقات الأخرى
+	Private data of other applications and page thumbnails	البيانات الخاصة بالتطبيقات الأخرى وصور الصفحات المصغّرة
 	None found	لم يُعثر على شيء
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	حقول النموذج تُسطَّح: قيمها تبقى مرئية. الحفظ يعيد كتابة الملف كله.
 	Remove	إزالة
@@ -2127,7 +2127,7 @@ calendar date	December	ديسمبر
 	Reverse open arrow	سهم مفتوح معكوس
 	Reverse closed arrow	سهم مغلق معكوس
 	Slash	شرطة مائلة
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	الخطوط القياسية لا تستطيع رسم «{c}» ({code}). حاليًا يمكن إضافة محارف أوروبا الغربية فقط كنص.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	الخطوط القياسية لا تستطيع رسم «{c}» ({code}). لا يمكن إضافة هذا المحرف كنص بعد.
 	Larger pages	صفحات أكبر
 	Smaller pages	صفحات أصغر
 	Reset page size	إعادة ضبط حجم الصفحة
@@ -2277,3 +2277,4 @@ key	Space	مسافة
 	Print cancelled: nothing was sent to {printer}	أُلغيت الطباعة: لم يُرسل شيء إلى {printer}
 	Waiting its turn	في انتظار دورها
 	The job was cancelled before it started	أُلغي العمل قبل أن يبدأ
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	الخطوط القياسية وخطوط الصفحة نفسها واليونانية والكيريلية من الخطوط المرفقة؛ لا تزال الكتابات الأخرى غير مدعومة.

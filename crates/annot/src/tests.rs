@@ -228,6 +228,35 @@ fn delete_takes_popup_and_reply_chain() {
     assert_eq!(delete_annotation(&mut doc, 0, 9), Err(AnnotError::NoSuchAnnotation { page: 0, index: 9 }));
 }
 
+/// #7434: a comment nobody wrote in is saved without `/Contents`, the way Acrobat saves a
+/// highlight without a note. macOS Preview treats a markup comment that has the key, even empty,
+/// as holding a note, so every highlight made here showed a note bubble there.
+#[test]
+fn a_comment_without_text_is_saved_without_contents() {
+    let quads = vec![[20.0, 200.0, 120.0, 200.0, 20.0, 190.0, 120.0, 190.0]];
+    let mut doc = fixture();
+    let highlight = |doc: &mut Document, contents: &str, id: &str| {
+        let shape = Shape::TextMarkup { kind: Markup::Highlight, quads: quads.clone() };
+        add_annotation(doc, &NewAnnotation { contents: contents.into(), ..new(0, shape) }, &meta(id)).unwrap()
+    };
+    let plain = highlight(&mut doc, "", "h1");
+    let noted = highlight(&mut doc, "hello", "h2");
+    let saved = list(&reopen(&doc), 0);
+    assert_eq!(saved[plain].get(b"Contents"), None, "a highlight without a note");
+    assert_eq!(text(&saved[noted], b"Contents"), "hello");
+
+    // The summary lists no text for the highlight either, so nothing else had to change.
+    let listed = summaries(&doc);
+    assert!(listed.iter().find(|s| s.index == plain).unwrap().contents.is_none());
+    assert_eq!(listed.iter().find(|s| s.index == noted).unwrap().contents.as_deref(), Some("hello"));
+
+    // Clearing a comment's text removes the key, rather than writing an empty one.
+    set_contents(&mut doc, 0, noted, "", &meta("h2")).unwrap();
+    let saved = list(&reopen(&doc), 0);
+    assert_eq!(saved[noted].get(b"Contents"), None, "its text cleared");
+    assert!(summaries(&reopen(&doc)).iter().find(|s| s.index == noted).unwrap().contents.is_none());
+}
+
 #[test]
 fn deleting_the_last_comment_removes_annots() {
     let mut doc = fixture();

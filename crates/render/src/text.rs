@@ -94,9 +94,14 @@ impl PageText {
 
     /// Search with Acrobat's find options: case-sensitive, whole words only.
     pub fn find_opts(&self, needle: &str, case_sensitive: bool, whole_words: bool) -> Vec<std::ops::Range<usize>> {
+        self.find_opts_window(needle, case_sensitive, whole_words, 0, usize::MAX)
+    }
+
+    /// Return at most `limit` matches after `skip`, without retaining skipped matches.
+    pub fn find_opts_window(&self, needle: &str, case_sensitive: bool, whole_words: bool, skip: usize, limit: usize) -> Vec<std::ops::Range<usize>> {
         let fold = |s: &str| if case_sensitive { s.to_string() } else { fold_case(s) };
         let needle: Vec<char> = fold(needle).split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
-        if needle.is_empty() {
+        if needle.is_empty() || limit == 0 {
             return Vec::new();
         }
         // Flatten to chars with the glyph index each char came from.
@@ -116,13 +121,20 @@ impl PageText {
         }
         let word = |k: Option<&(char, usize)>| k.is_some_and(|c| c.0.is_alphanumeric());
         let mut out = Vec::new();
+        let mut seen = 0usize;
         let mut i = 0;
         while i + needle.len() <= chars.len() {
             let bounded = !whole_words || (!word(i.checked_sub(1).and_then(|p| chars.get(p))) && !word(chars.get(i + needle.len())));
             if bounded && chars[i..i + needle.len()].iter().map(|c| c.0).eq(needle.iter().copied()) {
-                let start = chars[i].1;
-                let end = chars[i + needle.len() - 1].1 + 1;
-                out.push(start..end);
+                if seen >= skip {
+                    let start = chars[i].1;
+                    let end = chars[i + needle.len() - 1].1 + 1;
+                    out.push(start..end);
+                    if out.len() == limit {
+                        break;
+                    }
+                }
+                seen = seen.saturating_add(1);
                 i += needle.len();
             } else {
                 i += 1;

@@ -672,7 +672,7 @@
 	Centre	Zentriert
 	Align right	Rechtsbündig
 	Justify	Blocksatz
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Standardschriften; Text außerhalb von Windows-1252 wird noch nicht unterstützt.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Standardschriften, mit Griechisch und Kyrillisch aus den mitgelieferten Schriften; andere Schriftsysteme werden noch nicht unterstützt.
 	Edit image	Bild bearbeiten
 	Rotate counterclockwise	Gegen den Uhrzeigersinn drehen
 	Rotate clockwise	Im Uhrzeigersinn drehen
@@ -1109,7 +1109,7 @@
 	Hidden text	Ausgeblendeter Text
 	Hidden layers	Ausgeblendete Ebenen
 	Links, actions and JavaScripts	Links, Aktionen und JavaScripts
-	Private data of other applications	Private Daten anderer Anwendungen
+	Private data of other applications and page thumbnails	Private Daten anderer Anwendungen und Seitenvorschaubilder
 	None found	Nichts gefunden
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	Formularfelder werden reduziert, ihre Werte bleiben sichtbar. Beim Speichern wird die gesamte Datei neu geschrieben.
 	Remove	Entfernen
@@ -2107,7 +2107,7 @@ action wizard	Start	Starten
 	Clear Recent Files	Liste „Zuletzt geöffnet“ leeren
 	Remove from Recent	Aus „Zuletzt geöffnet“ entfernen
 	Remove {name} from Recent	{name} aus „Zuletzt geöffnet“ entfernen
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Die Standardschriften können „{c}“ ({code}) nicht darstellen. Derzeit lassen sich nur westeuropäische Zeichen als Text hinzufügen.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Die Standardschriften können „{c}“ ({code}) nicht darstellen. Dieses Zeichen lässt sich noch nicht als Text hinzufügen.
 	Larger pages	Größere Seiten
 	Smaller pages	Kleinere Seiten
 	Reset page size	Seitengröße zurücksetzen
@@ -2257,3 +2257,4 @@ key	Space	Leertaste
 	Print cancelled: nothing was sent to {printer}	Druck abgebrochen: an {printer} wurde nichts gesendet
 	Waiting its turn	Wartet auf seinen Durchlauf
 	The job was cancelled before it started	Der Vorgang wurde abgebrochen, bevor er begann
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Standardschriften, die Schriften der Seite selbst sowie Griechisch und Kyrillisch aus den mitgelieferten Schriften; andere Schriftsysteme werden noch nicht unterstützt.

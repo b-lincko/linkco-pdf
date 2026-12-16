@@ -3,7 +3,7 @@
 
 use egui::Pos2;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use pdfcraft_ui_egui::{PdfCraftApp, QuickTool};
 
 fn harness() -> Harness<'static, PdfCraftApp> {
@@ -212,4 +212,62 @@ fn a_kept_draft_goes_with_its_deleted_page() {
     assert!(h.state_mut().apply_edit(pdfcraft_engine::Edit::DeletePages { pages: vec![1] }));
     h.run_steps(2);
     assert!(h.state().views[0].content.draft.is_none());
+}
+
+/// #4978 in the shell: the Format-text picker offers the page's own fonts, and choosing one sets
+/// the item's `/FontResource` so the text is drawn in that font rather than a standard face.
+#[test]
+fn the_format_panel_offers_the_fonts_the_page_already_has() {
+    let mut h = harness();
+    // The fixture is a form whose font lives in the AcroForm's /DR, not in the page's /Resources,
+    // so the page starts with no fonts of its own. Give it one the way the engine does: adding
+    // text puts a standard face in the page's resources, which is then a font the page holds.
+    assert!(h.state_mut().execute("edit.text"));
+    h.run_steps(2);
+    // Computed before the mutable borrow `click` takes: `at` reads the harness.
+    let p = at(&h, 40.0, 300.0);
+    click(&mut h, p);
+    h.event(egui::Event::Text("Reviewed".into()));
+    h.run_steps(2);
+    h.get_by_label("Done adding text").click();
+    h.run_steps(3);
+    assert_eq!(h.state().views[0].content.selected, Some((0, 0)), "the new text is selected");
+    let id = h.state().views[0].id;
+    let fonts = h.state().session.get(id).unwrap().page_fonts[0].clone();
+    let page_font = fonts.first().expect("the page holds the face the added text was drawn in").clone();
+
+    // The font list is the standard three plus the page's own, and the page's font is selectable
+    // by its resource name.
+    open_font_list(&mut h);
+    h.get_by_label(&page_font).click();
+    h.run_steps(4);
+
+    let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
+    assert_eq!(t.font_resource.as_deref(), Some(page_font.as_str()), "the item is set in the page's font");
+    // A page font is one face: there is no bold or italic of it, and the drawing path ignores
+    // both, so the buttons say so instead of quietly doing nothing.
+    assert!(h.get_by_label("B").accesskit_node().is_disabled(), "bold is not offered for a page font");
+    assert!(h.get_by_label("I").accesskit_node().is_disabled(), "italic is not offered for a page font");
+
+    // And back to a standard face clears the name, so the standard-face rules apply again.
+    open_font_list(&mut h);
+    h.get_by_label("Times").click();
+    h.run_steps(4);
+    let pdfcraft_engine::AddedContent::Text(t) = &added(&h)[0].content else { panic!() };
+    assert_eq!(t.font_resource, None, "a standard face no longer names a page font");
+    assert_eq!(t.family, pdfcraft_engine::FontFamily::Times);
+    assert!(!h.get_by_label("B").accesskit_node().is_disabled(), "bold works again with a standard face");
+}
+
+/// Open the Format-text font list. A combo box's closed trigger carries the selected text as its
+/// **value**, not its label (the same way the Number pages style menu is opened); the entries in
+/// the open list are labels.
+fn open_font_list(h: &mut Harness<'static, PdfCraftApp>) {
+    let (page, index) = h.state().views[0].content.selected.expect("an item is selected");
+    let doc = h.state().session.get(h.state().views[0].id).expect("open");
+    let item = doc.added.iter().filter(|a| a.page == page).nth(index).expect("the item");
+    let pdfcraft_engine::AddedContent::Text(t) = &item.content else { panic!("text") };
+    let showing = t.font_resource.clone().unwrap_or_else(|| t.family.label().to_string());
+    h.get_by_value(&showing).click();
+    h.run_steps(2);
 }

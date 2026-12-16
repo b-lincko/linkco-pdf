@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::{Args, Automation, Result, ToolError, write_atomic};
+use crate::{Args, Automation, Result, ToolError, write_atomic, write_unique_atomic};
 
 /// One mebibyte, the unit the quotas are set in.
 pub const MIB: u64 = 1 << 20;
@@ -158,6 +158,15 @@ impl Budget {
         write_atomic(path, bytes)?;
         self.audit.bytes_written.fetch_add(bytes.len() as u64, Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Publish to a free name without replacing an existing entry, enforcing and recording the
+    /// same output budget as an ordinary write.
+    pub(crate) fn write_unique(&self, dir: &Path, stem: &str, bytes: &[u8]) -> Result<std::path::PathBuf> {
+        self.check_output(bytes.len())?;
+        let path = write_unique_atomic(dir, stem, bytes)?;
+        self.audit.bytes_written.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        Ok(path)
     }
 
     /// Has `started` been running longer than the time limit? A batch asks this between items.

@@ -300,16 +300,23 @@ fn stamp_palette(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
     });
 }
 
+/// The fonts `page` of document `id` already holds, for the Format-text picker. Empty when the
+/// document cannot be read or the page does not exist, which leaves the standard three.
+fn page_fonts(app: &PdfCraftApp, id: pdfcraft_engine::DocId, page: usize) -> Vec<String> {
+    app.session.get(id).and_then(|d| d.page_fonts.get(page).cloned()).unwrap_or_default()
+}
+
 /// Edit a PDF ▸ Format text: for the selected added text (one undoable change), or the style
 /// new text gets.
 fn format_section(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
     // Editing a paragraph of existing text: its formatting, applied as it changes.
-    if let Some((i, _)) = app.active_ids()
+    if let Some((i, id)) = app.active_ids()
         && let Some(ed) = app.views[i].line_editor.clone()
     {
         let mut ed = ed;
         let mut changed = false;
-        if let Some(look) = crate::content_ui::format_panel(ui, t, &ed.look) {
+        let fonts = page_fonts(app, id, ed.page);
+        if let Some(look) = crate::content_ui::format_panel(ui, t, &ed.look, &fonts) {
             ed.look = look;
             changed = true;
         }
@@ -359,16 +366,19 @@ fn format_section(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
             _ => None,
         }
     });
+    let active = app.active_ids();
     match selected {
         Some((page, index, text)) => {
-            if let Some(style) = crate::content_ui::format_panel(ui, t, &text) {
+            let fonts = active.map(|(_, id)| page_fonts(app, id, page)).unwrap_or_default();
+            if let Some(style) = crate::content_ui::format_panel(ui, t, &text, &fonts) {
                 app.text_style = pdfcraft_engine::AddedText { text: String::new(), rect: [0.0; 4], ..style.clone() };
                 app.apply_edit(pdfcraft_engine::Edit::UpdateContent { page, index, content: pdfcraft_engine::AddedContent::Text(style) });
             }
         }
         None if app.quick_tool == crate::QuickTool::AddText => {
             crate::content_ui::hint(ui, t);
-            if let Some(style) = crate::content_ui::format_panel(ui, t, &app.text_style) {
+            let fonts = active.map_or_else(Vec::new, |(i, id)| page_fonts(app, id, app.views[i].current));
+            if let Some(style) = crate::content_ui::format_panel(ui, t, &app.text_style, &fonts) {
                 app.text_style = style;
             }
         }

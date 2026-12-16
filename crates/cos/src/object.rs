@@ -236,18 +236,21 @@ impl Stream {
             Some(Object::Array(a)) => a.iter().filter_map(Object::as_name).collect(),
             _ => Vec::new(),
         };
-        let parms: Vec<Option<&Dict>> = match self.dict.get(b"DecodeParms") {
-            Some(Object::Dict(d)) => vec![Some(d)],
-            Some(Object::Array(a)) => a.iter().map(Object::as_dict).collect(),
-            _ => Vec::new(),
-        };
+        // Look up only the parameter needed for each filter. A PDF can contain a very large
+        // DecodeParms array even when it has no filters; collecting the whole array first would
+        // allocate in proportion to attacker-controlled data that no decoder will use.
+        let parms = self.dict.get(b"DecodeParms");
         names
             .into_iter()
             .enumerate()
             // `/Crypt` is applied by the security handler when the object is loaded (§7.4.10).
             .filter(|(_, n)| *n != b"Crypt")
             .map(|(i, n)| {
-                let p = parms.get(i).copied().flatten();
+                let p = match parms {
+                    Some(Object::Dict(d)) if i == 0 => Some(d),
+                    Some(Object::Array(a)) => a.get(i).and_then(Object::as_dict),
+                    _ => None,
+                };
                 let get = |k: &[u8], d: i64| p.and_then(|p| p.int(k)).unwrap_or(d);
                 let params = Params {
                     predictor: get(b"Predictor", 1),

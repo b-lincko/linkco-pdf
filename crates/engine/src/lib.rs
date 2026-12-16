@@ -248,6 +248,10 @@ pub struct Document {
     pub marks: Vec<MarkKind>,
     /// Text and images added with Edit a PDF ▸ Add content (still editable).
     pub added: Vec<pdfcraft_edit::Added>,
+    /// The font resource names each page already holds, by page: what an added text item can be
+    /// drawn in without embedding anything (`AddedText::font_resource` names one of these).
+    /// Refreshed with `added`, since both are read from the editor's object graph.
+    pub page_fonts: Vec<Vec<String>>,
     /// Link annotations, for Edit a PDF ▸ Link.
     pub links: Vec<pdfcraft_annot::links::LinkItem>,
     /// Signature fields, validated against the session's trust store (Signatures panel).
@@ -1914,6 +1918,12 @@ fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut EditCtx) -> 
     Ok(())
 }
 
+/// The font resource names each page holds, in page order. A page with no fonts has an empty
+/// entry, so the vector indexes the same as the pages do.
+fn fonts_by_page(cos: &pdfcraft_cos::Document) -> Vec<Vec<String>> {
+    (0..pdfcraft_model::pages(cos).len()).map(|p| pdfcraft_edit::page_font_names(cos, p)).collect()
+}
+
 /// The comment list, read from the object graph (as `inspect` lists comments).
 fn comment_list(doc: &pdfcraft_cos::Document) -> Vec<pdfcraft_render::Annotation> {
     pdfcraft_annot::summaries(doc)
@@ -2503,6 +2513,7 @@ impl Session {
         }
         let marks = editor.as_ref().map(|e| pdfcraft_edit::marks_present(&e.cos)).unwrap_or_default();
         let added = editor.as_ref().map(|e| pdfcraft_edit::list_added(&e.cos)).unwrap_or_default();
+        let page_fonts = editor.as_ref().map(|e| fonts_by_page(&e.cos)).unwrap_or_default();
         let links = editor.as_ref().map(|e| pdfcraft_annot::links::list(&e.cos)).unwrap_or_default();
         let sig_cache = Arc::new(pdfcraft_sign::DigestCache::default());
         let signatures = editor.as_ref().map(|e| signatures_of(&e.cos, &bytes, &self.trust, &sig_cache)).unwrap_or_default();
@@ -2524,6 +2535,7 @@ impl Session {
             form: Arc::new(form),
             marks,
             added,
+            page_fonts,
             links,
             signatures,
             trust: self.trust.clone(),
@@ -2792,6 +2804,7 @@ impl Session {
         doc.form = Arc::new(form);
         doc.marks = pdfcraft_edit::marks_present(&editor.cos);
         doc.added = pdfcraft_edit::list_added(&editor.cos);
+        doc.page_fonts = fonts_by_page(&editor.cos);
         doc.links = pdfcraft_annot::links::list(&editor.cos);
         doc.signatures = signatures_of(&editor.cos, &bytes, &doc.trust, &doc.sig_cache);
         doc.display = display_bytes(Some(editor), &bytes);

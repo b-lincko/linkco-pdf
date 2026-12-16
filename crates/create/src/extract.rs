@@ -118,6 +118,14 @@ fn peel_jpeg(s: &Stream, chain: &[(pdfcraft_filters::Filter, pdfcraft_filters::P
     bytes.starts_with(&[0xFF, 0xD8]).then_some(bytes)
 }
 
+/// Refuse an oversized direct filter array before `Stream::filters` allocates its entries.
+fn check_filter_chain(s: &Stream) -> Result<(), String> {
+    if matches!(s.dict.get(b"Filter"), Some(Object::Array(filters)) if filters.len() > pdfcraft_filters::MAX_CHAIN) {
+        return Err(format!("/Filter lists more than {} filters", pdfcraft_filters::MAX_CHAIN));
+    }
+    Ok(())
+}
+
 /// The file for one image: its JPEG data as is, or a PNG. An image with transparency (a soft
 /// mask, a stencil `/Mask` or a colour-key `/Mask`) is always a PNG with that transparency as
 /// alpha, JPEG images included, so cut-out images keep their transparent background.
@@ -126,6 +134,20 @@ fn image(doc: &Document, s: &Stream) -> Result<(&'static str, Vec<u8>), String> 
     // (§7.4: the chain runs in order, so those stages come before the codec). `FlateDecode` in
     // front of a JPEG is common — producers compress an already-compressed stream — and the JPEG
     // itself is still intact underneath.
+    // A JPEG exported as-is must not bypass the decoder's chain limit. Check masks before
+    // decoding too: silently dropping one would export pixels that should be transparent.
+    check_filter_chain(s)?;
+    let stencil = s.dict.get(b"ImageMask").is_some_and(|m| matches!(&*doc.resolve(m), Object::Bool(true)));
+    if !stencil {
+        for key in [b"SMask".as_slice(), b"Mask"] {
+            if let Some(r) = s.dict.get(key).and_then(Object::as_ref) {
+                let object = doc.get(r);
+                if let Object::Stream(mask) = &*object {
+                    check_filter_chain(mask).map_err(|e| format!("image mask: {e}"))?;
+                }
+            }
+        }
+    }
     let chain = s.filters();
     // The codecs this build cannot decode are named first, so their reason is the one reported
     // rather than a peeling failure (`/Crypt` is dropped from `chain` — it is applied on load).

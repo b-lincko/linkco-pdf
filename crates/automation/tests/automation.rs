@@ -154,6 +154,44 @@ fn file_writing_tools_are_not_read_only() {
 }
 
 #[test]
+fn text_find_continuations_cover_pages_and_same_page_matches() {
+    let dir = workdir("find-pagination");
+    std::fs::write(dir.join("a.pdf"), fixture(12)).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let all = ok(&mut a, "text_find", json!({ "doc": doc, "query": "1" }));
+    let mut collected = Vec::new();
+    let mut next = json!({ "start_page": 1, "skip": 0 });
+    loop {
+        let result = ok(
+            &mut a,
+            "text_find",
+            json!({ "doc": doc, "query": "1", "limit": 1,
+            "start_page": next["start_page"], "skip": next["skip"] }),
+        );
+        collected.extend(result["matches"].as_array().unwrap().iter().cloned());
+        if result["complete"] == true {
+            break;
+        }
+        next = result["next"].clone();
+        assert!(collected.len() <= all["count"].as_u64().unwrap() as usize);
+    }
+    assert_eq!(collected, *all["matches"].as_array().unwrap());
+    let stopped = ok(&mut a, "text_find", json!({ "doc": doc, "query": "12", "limit": 1, "stop_at_limit": true }));
+    assert_eq!(stopped["stopped_at_limit"], true);
+    assert_eq!(stopped["complete"], false);
+    let empty = ok(
+        &mut a,
+        "text_find",
+        json!({ "doc": doc, "query": "12", "limit": 1,
+        "start_page": stopped["next"]["start_page"], "skip": stopped["next"]["skip"] }),
+    );
+    assert_eq!(empty["count"], 0);
+    assert_eq!(empty["complete"], true);
+    assert!(a.call("text_find", &json!({ "doc": doc, "query": "1", "start_page": 13 })).is_err());
+}
+
+#[test]
 fn open_inspect_render_and_find() {
     let dir = workdir("inspect");
     let mut a = auto(&dir);
@@ -2131,6 +2169,24 @@ fn creating_from_multiple_files_through_tools() {
     let reopened = ok(&mut a, "doc_open", json!({ "path": "out/notes (2).pdf" }))["doc"].as_u64().unwrap();
     assert_eq!(page_text(&mut a, reopened), ["hello"]);
     assert!(!dir.join("out/a.pdf").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn separate_conversion_never_replaces_a_dangling_link() {
+    let dir = workdir("create-separate-link");
+    std::fs::write(dir.join("notes.txt"), b"hello").unwrap();
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    let link = dir.join("out/notes.pdf");
+    let away = dir.join("outside.pdf");
+    std::os::unix::fs::symlink(&away, &link).unwrap();
+    let mut a = auto(&dir);
+    let result = ok(&mut a, "doc_create_multiple", json!({ "paths": ["notes.txt"], "mode": "separate", "out_dir": "out" }));
+    assert!(result["files"][0]["output"].as_str().unwrap().ends_with("notes (2).pdf"), "{result}");
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    assert!(!away.exists());
+    let doc = ok(&mut a, "doc_open", json!({ "path": "out/notes (2).pdf" }))["doc"].as_u64().unwrap();
+    assert_eq!(page_text(&mut a, doc), ["hello"]);
 }
 
 #[test]
@@ -4625,4 +4681,82 @@ fn cropping_is_refused_when_it_would_remove_the_picture() {
     // The picture is still whole after every refusal.
     let list = ok(&mut a, "page_images", json!({ "doc": doc, "page": 1 }));
     assert_eq!(list["count"], json!(1), "{list}");
+}
+
+/// Adapted from upstream PdfCraft's layer-rendering fixture (#2986).
+fn layered_pdf() -> Vec<u8> {
+    let content = b"/OC /W1 BDC 1 0 0 rg 10 30 80 60 re f EMC /OC /D BDC 0 1 0 rg 110 30 80 60 re f EMC /OC /W2 BDC 0 0 1 rg 210 30 80 60 re f EMC";
+    let ap = b"0 g 0 0 280 10 re f";
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R] /D << /Order [5 0 R 6 0 R 7 0 R] >> >> >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Annots [8 0 R] /Resources << /Properties << /W1 5 0 R /D 6 0 R /W2 7 0 R >> >> >>".to_vec(),
+        [format!("<< /Length {} >>\nstream\n", content.len()).as_bytes(), content, b"\nendstream"].concat(),
+        b"<< /Type /OCG /Name (Walls) >>".to_vec(),
+        b"<< /Type /OCG /Name (Doors) >>".to_vec(),
+        b"<< /Type /OCG /Name (Walls) >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Square /Rect [10 2 290 12] /C [0 0 0] /AP << /N 9 0 R >> >>".to_vec(),
+        [format!("<< /Type /XObject /Subtype /Form /BBox [0 0 280 10] /Length {} >>\nstream\n", ap.len()).as_bytes(), ap, b"\nendstream"].concat(),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(o);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+    out
+}
+
+// Adapted from upstream PdfCraft's layer_set regression test (#2986).
+#[test]
+fn layer_set_changes_rendering_without_changing_the_file() {
+    let dir = workdir("layer-set");
+    std::fs::write(dir.join("layers.pdf"), layered_pdf()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "layers.pdf" }))["doc"].as_u64().unwrap();
+    let pixels = |a: &mut Automation| {
+        let out = a.call("page_render", &json!({ "doc": doc, "page": 1, "dpi": 72 })).unwrap();
+        let Content::Png { data, width, height } = &out[0] else { panic!("expected PNG") };
+        assert_eq!((*width, *height), (300, 100));
+        let mut reader = png::Decoder::new(std::io::Cursor::new(data)).read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buf).unwrap();
+        [50, 150, 250].map(|x| {
+            let i = (40 * 300 + x) * 4;
+            [buf[i], buf[i + 1], buf[i + 2]]
+        })
+    };
+    assert_eq!(pixels(&mut a), [[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+    let result = ok(&mut a, "layer_set", json!({ "doc": doc, "layer": "Walls", "visible": false }));
+    assert_eq!(
+        result["layers"],
+        json!([
+            { "name": "Walls", "visible": false },
+            { "name": "Doors", "visible": true },
+            { "name": "Walls", "visible": false }
+        ])
+    );
+    assert_eq!(pixels(&mut a), [[255, 255, 255], [0, 255, 0], [255, 255, 255]]);
+    ok(&mut a, "layer_set", json!({ "doc": doc, "layer": 3, "visible": true }));
+    assert_eq!(pixels(&mut a), [[255, 255, 255], [0, 255, 0], [0, 0, 255]]);
+    for args in [
+        json!({ "doc": doc, "layer": "missing", "visible": false }),
+        json!({ "doc": doc, "layer": 0, "visible": false }),
+        json!({ "doc": doc, "layer": 4, "visible": false }),
+        json!({ "doc": doc, "layer": true, "visible": false }),
+        json!({ "doc": doc, "layer": "Doors" }),
+    ] {
+        assert!(matches!(a.call("layer_set", &args), Err(ToolError::InvalidArgs(_))), "{args}");
+    }
+    assert_eq!(ok(&mut a, "doc_list", json!({}))["documents"][0]["dirty"], json!(false));
+    let tool = tools().into_iter().find(|t| t.name == "layer_set").unwrap();
+    assert!(!tool.read_only && !tool.destructive);
 }

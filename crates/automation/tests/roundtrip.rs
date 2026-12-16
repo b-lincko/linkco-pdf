@@ -316,8 +316,8 @@ fn every_example_survives_a_save_and_a_reopen() {
 /// holds that line: a new tool must decide, and a command it names must be one the registry has.
 #[test]
 fn every_tool_names_a_command_a_person_can_click() {
-    // Session-level tools: a document or a capability, not an action in the interface.
-    const SESSION: [&str; 6] = ["doc_list", "policy_status", "limits_status", "command_list", "command_run", "command_batch"];
+    // Session tools, plus the Layers panel eye toggle, which has no command registry entry.
+    const SESSION: [&str; 7] = ["doc_list", "policy_status", "limits_status", "command_list", "command_run", "command_batch", "layer_set"];
     let mut wrong = Vec::new();
     for def in table() {
         match def.command {
@@ -332,11 +332,11 @@ fn every_tool_names_a_command_a_person_can_click() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A session tool that later gains a command should be taken out of the list above rather than left
+/// An exempt tool that later gains a command should be taken out of the list above rather than left
 /// there quietly: this fails if one of them names a command, so the two cannot drift apart.
 #[test]
 fn the_session_tools_are_the_only_ones_without_a_command() {
-    let gained: Vec<&str> = ["doc_list", "policy_status", "limits_status", "command_list", "command_run", "command_batch"]
+    let gained: Vec<&str> = ["doc_list", "policy_status", "limits_status", "command_list", "command_run", "command_batch", "layer_set"]
         .into_iter()
         .filter(|n| table().iter().find(|d| d.name == *n).is_some_and(|d| d.command.is_some()))
         .collect();

@@ -694,7 +694,7 @@
 	Centre	Wyśrodkuj
 	Align right	Wyrównaj do prawej
 	Justify	Wyjustuj
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Standardowe czcionki; tekst spoza Windows-1252 nie jest jeszcze obsługiwany.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Czcionki standardowe, z greką i cyrylicą z dołączonych czcionek; inne systemy pisma nie są jeszcze obsługiwane.
 	Edit image	Edytuj obraz
 	Rotate counterclockwise	Obróć w lewo
 	Rotate clockwise	Obróć w prawo
@@ -1116,7 +1116,7 @@
 	Hidden text	Ukryty tekst
 	Hidden layers	Ukryte warstwy
 	Links, actions and JavaScripts	Łącza, akcje i skrypty JavaScript
-	Private data of other applications	Prywatne dane innych aplikacji
+	Private data of other applications and page thumbnails	Prywatne dane innych aplikacji i miniatury stron
 	None found	Nic nie znaleziono
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	Pola formularza są spłaszczane: ich wartości pozostają widoczne. Zapis tworzy cały plik na nowo.
 	Remove	Usuń
@@ -1979,7 +1979,7 @@
 	Couldn't import the signature image: {e}	Nie można zaimportować obrazu podpisu: {e}
 	Go to page…	Przejdź do strony…
 	Reopen the files that were open when Linkco PDF Editor last closed	Otwórz ponownie pliki otwarte przy ostatnim zamknięciu Linkco PDF Editor
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Standardowe czcionki nie obsługują znaku „{c}” ({code}). Na razie można dodawać tylko tekst ze znakami zachodnioeuropejskimi.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Standardowe czcionki nie obsługują znaku „{c}” ({code}). Tego znaku nie można jeszcze dodać jako tekstu.
 	Open arrow	Otwarta strzałka
 	Closed arrow	Zamknięta strzałka
 	Butt	Poprzeczna kreska
@@ -2239,3 +2239,4 @@ key	Space	Spacja
 	Print cancelled: nothing was sent to {printer}	Drukowanie anulowane: nic nie zostało wysłane do {printer}
 	Waiting its turn	Czeka na swoją kolej
 	The job was cancelled before it started	Zadanie anulowano przed rozpoczęciem
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Czcionki standardowe, czcionki samej strony oraz greka i cyrylica z dołączonych czcionek; inne systemy pisma nie są jeszcze obsługiwane.

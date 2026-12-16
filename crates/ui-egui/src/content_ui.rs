@@ -11,7 +11,7 @@ use crate::canvas::{DocView, PageXform};
 use crate::theme::Tokens;
 use crate::widgets;
 
-/// The colour of the warning under text the standard fonts can't draw.
+/// The colour of the warning under text no available font can draw.
 const UNDRAWABLE: Color32 = Color32::from_rgb(0xD7, 0x37, 0x3F);
 
 /// The first character of a draft that can't be drawn, as the engine decides it (it refuses
@@ -37,7 +37,7 @@ pub(crate) type UndrawableMemo = std::cell::RefCell<Option<(AddedText, Option<ch
 /// The warning shown for text with `c` in it.
 pub(crate) fn undrawable_message(c: char) -> String {
     crate::i18n::fmt(
-        tl!("The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now."),
+        tl!("The fonts can't draw “{c}” ({code}). This character can't be added as text yet."),
         &[("c", &c.to_string()), ("code", &format!("U+{:04X}", u32::from(c)))],
     )
 }
@@ -76,7 +76,7 @@ pub struct ContentView {
 }
 
 impl ContentView {
-    /// The draft's first character the standard fonts can't draw. Such a draft is kept open, and
+    /// The draft's first character no available font can draw. Such a draft is kept open, and
     /// counts as unsaved work, until it is corrected or discarded.
     pub(crate) fn blocked(&self) -> Option<char> {
         self.draft.as_ref().and_then(|d| undrawable(d, &self.undrawable))
@@ -412,13 +412,38 @@ fn finish(cv: &mut ContentView, d: TextDraft, added: &[Added]) -> Option<Edit> {
 
 /// Format text (shown in the Edit panel while a text item is selected, or for new text).
 /// Returns the changed style; for a selected item the caller turns it into an update.
-pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> Option<AddedText> {
+///
+/// `page_fonts` is what the item's page already holds (`Document::page_fonts`): naming one draws
+/// the text in that font, with no embedding. Empty on a page without fonts, and then the only
+/// choices are the standard three.
+pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText, page_fonts: &[String]) -> Option<AddedText> {
     let mut s = style.clone();
     widgets::section_title(ui, tl!("Format text"));
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("font-family").selected_text(s.family.label()).width(110.0).show_ui(ui, |ui| {
+        // The page's own fonts come first: for an item that must stay in one of them, the
+        // standard three are the wrong list to be picking from.
+        //
+        // The selection is cloned rather than borrowed: the closure below writes `s`, and a
+        // borrow of `s.font_resource` living across it would be a mutable/immutable conflict.
+        let named = s.font_resource.clone().filter(|r| page_fonts.contains(r));
+        let label = named.clone().unwrap_or_else(|| s.family.label().to_string());
+        egui::ComboBox::from_id_salt("font-family").selected_text(label).width(110.0).show_ui(ui, |ui| {
+            if !page_fonts.is_empty() {
+                for r in page_fonts {
+                    // Choosing a document font sets the resource name; the family stays as it is,
+                    // because it is not used while a resource is named.
+                    if ui.selectable_label(named.as_deref() == Some(r.as_str()), r).clicked() {
+                        s.font_resource = Some(r.clone());
+                    }
+                }
+                ui.separator();
+            }
             for f in [FontFamily::Helvetica, FontFamily::Times, FontFamily::Courier] {
-                ui.selectable_value(&mut s.family, f, f.label());
+                if ui.selectable_label(named.is_none() && s.family == f, f.label()).clicked() {
+                    // Back to a standard face: the item no longer names a document font.
+                    s.family = f;
+                    s.font_resource = None;
+                }
             }
         });
         // A list rather than a drag value: every change is an undo step.
@@ -429,12 +454,20 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> 
         });
     });
     ui.horizontal(|ui| {
-        if ui.selectable_label(s.bold, egui::RichText::new("B").strong()).on_hover_text(tl!("Bold")).clicked() {
-            s.bold = !s.bold;
-        }
-        if ui.selectable_label(s.italic, egui::RichText::new("I").italics()).on_hover_text(tl!("Italic")).clicked() {
-            s.italic = !s.italic;
-        }
+        // A page font is one face, so there is no bold or italic of it to reach for: the drawing
+        // path uses the font as the page has it. Disabled rather than left looking live, because
+        // a control that quietly does nothing is worse than one that says so.
+        //
+        // Recomputed from `s`: `named` above is scoped to the font list's own closure.
+        let one_face = s.font_resource.as_ref().is_some_and(|r| page_fonts.contains(r));
+        ui.add_enabled_ui(!one_face, |ui| {
+            if ui.selectable_label(s.bold, egui::RichText::new("B").strong()).on_hover_text(tl!("Bold")).clicked() {
+                s.bold = !s.bold;
+            }
+            if ui.selectable_label(s.italic, egui::RichText::new("I").italics()).on_hover_text(tl!("Italic")).clicked() {
+                s.italic = !s.italic;
+            }
+        });
         ui.separator();
         for (a, icon, tip) in [
             (TextAlign::Left, "align-left", tl!("Align left")),
@@ -451,7 +484,13 @@ pub(crate) fn format_panel(ui: &mut egui::Ui, t: &Tokens, style: &AddedText) -> 
     if let Some(picked) = crate::comments::swatch_grid(ui, Some(c)) {
         s.color = picked;
     }
-    ui.label(egui::RichText::new(tl!("Standard fonts; text outside Windows-1252 isn't supported yet.")).small().color(t.text_faint));
+    // What the list can actually do, so the standard faces stop reading as the only option.
+    let footer = if page_fonts.is_empty() {
+        tl!("Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.")
+    } else {
+        tl!("Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.")
+    };
+    ui.label(egui::RichText::new(footer).small().color(t.text_faint));
     (s != *style).then_some(s)
 }
 

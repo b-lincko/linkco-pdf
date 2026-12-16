@@ -11,6 +11,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+use std::collections::{HashMap, HashSet};
+
 use pdfcraft_cos::{Dict, Document, ObjRef, Object, PdfString, XrefEntry};
 
 mod boxes;
@@ -235,6 +237,7 @@ pub fn delete_pages(doc: &mut Document, indices: &[usize]) -> Result<(), Organiz
 fn drop_destinations_to(doc: &mut Document, gone: &[ObjRef], keep: &[(ObjRef, Dict)]) -> Result<(), OrganizeError> {
     let dead_names = drop_named_destinations(doc, gone)?;
     let mut holders = outline::items(doc);
+    let outline_items: HashSet<ObjRef> = holders.iter().copied().collect();
     for (p, _) in keep {
         let annots = doc.get(*p).as_dict().and_then(|d| d.get(b"Annots").cloned()).map(|a| doc.resolve(&a).as_array().cloned().unwrap_or_default());
         holders.extend(
@@ -276,9 +279,61 @@ fn drop_destinations_to(doc: &mut Document, gone: &[ObjRef], keep: &[(ObjRef, Di
             dead.push((root, b"OpenAction"));
         }
     }
+    // Only the outline items whose destination this call removes seed the pruning: a bookmark that
+    // never had one is not touched by deleting a page.
+    let stripped: HashSet<ObjRef> = dead.iter().map(|(h, _)| *h).filter(|h| outline_items.contains(h)).collect();
     for (h, key) in dead {
         doc.update_dict(h, |d| {
             d.remove(key);
+        })?;
+    }
+    prune_emptied(doc, &stripped)
+}
+
+/// Unlink the outline items left empty once `stripped` lost their destinations. A bookmark with no
+/// destination and no children left is removed rather than kept pointing nowhere (upstream #2902:
+/// deleting a page used to strip its bookmarks' destination and leave them in the outline). One
+/// with surviving children stays as the heading for them.
+fn prune_emptied(doc: &mut Document, stripped: &HashSet<ObjRef>) -> Result<(), OrganizeError> {
+    if stripped.is_empty() {
+        return Ok(());
+    }
+    let destinationless = |h: ObjRef| doc.get(h).as_dict().is_some_and(|d| !d.contains(b"Dest") && !d.contains(b"A"));
+    // An item goes once it has no destination and every child goes, and it either lost its
+    // destination here or has children. So removal cascades up any depth, and a heading kept by an
+    // earlier deletion goes once this call removes its last children. Each item counts its
+    // remaining children and a removal notifies its one parent, so the work is linear.
+    let mut parent_of: HashMap<ObjRef, ObjRef> = HashMap::new();
+    let mut present: HashMap<ObjRef, usize> = HashMap::new();
+    // The root comes first in the walk and is not an item: it is never pruned.
+    for (h, kids) in outline::tree(doc).into_iter().skip(1) {
+        present.insert(h, kids.len());
+        for k in kids {
+            parent_of.insert(k, h);
+        }
+    }
+    let mut queue: Vec<ObjRef> = stripped.iter().copied().filter(|h| present.get(h) == Some(&0) && destinationless(*h)).collect();
+    let mut orphans: HashSet<ObjRef> = queue.iter().copied().collect();
+    while let Some(h) = queue.pop() {
+        let Some(&p) = parent_of.get(&h) else { continue };
+        let Some(left) = present.get_mut(&p) else { continue };
+        *left = left.saturating_sub(1);
+        if *left == 0 && destinationless(p) && orphans.insert(p) {
+            queue.push(p);
+        }
+    }
+    // Only a write into the file can fail here, and `OrganizeError` already carries that.
+    outline::unlink_items(doc, &orphans.into_iter().collect::<Vec<_>>()).map_err(|e| match e {
+        outline::OutlineError::Cos(e) => OrganizeError::Cos(e),
+        other => OrganizeError::Invalid(other.to_string()),
+    })?;
+    // An outline with no items left is removed from the catalog, rather than kept as an empty
+    // root: a reader with no outline tab should not be given one that lists nothing.
+    if outline::items(doc).is_empty()
+        && let Some(root) = doc.root()
+    {
+        doc.update_dict(root, |c| {
+            c.remove(b"Outlines");
         })?;
     }
     Ok(())

@@ -112,11 +112,12 @@ class DriftTest(unittest.TestCase):
 
     def test_a_schema_version_change_is_caught(self) -> None:
         with Fixture() as fix:
-            fix.edit(caps.SCHEMA, 'pub const TOOL_SCHEMA_VERSION: &str = "1.4";',
-                     'pub const TOOL_SCHEMA_VERSION: &str = "2.0";')
+            version = tomllib.loads(fix.committed)["automation"]["schema_version"]
+            fix.edit(caps.SCHEMA, f'pub const TOOL_SCHEMA_VERSION: &str = "{version}";',
+                     'pub const TOOL_SCHEMA_VERSION: &str = "999.0";')
             out = fix.build()
             self.assertNotEqual(out, fix.committed)
-            self.assertIn('schema_version = "2.0"', out)
+            self.assertIn('schema_version = "999.0"', out)
 
     def test_a_removed_network_place_is_caught(self) -> None:
         with Fixture() as fix:
@@ -136,8 +137,9 @@ class DriftTest(unittest.TestCase):
 
     def test_check_fails_on_a_drifted_copy_and_passes_on_the_real_root(self) -> None:
         with Fixture() as fix:
-            fix.edit(caps.SCHEMA, 'pub const TOOL_SCHEMA_VERSION: &str = "1.4";',
-                     'pub const TOOL_SCHEMA_VERSION: &str = "9.9";')
+            version = tomllib.loads(fix.committed)["automation"]["schema_version"]
+            fix.edit(caps.SCHEMA, f'pub const TOOL_SCHEMA_VERSION: &str = "{version}";',
+                     'pub const TOOL_SCHEMA_VERSION: &str = "999.0";')
             self.assertEqual(caps.main(["--check", "--root", str(fix.root)]), 1)
         self.assertEqual(caps.main(["--check", "--root", str(ROOT)]), 0)
 

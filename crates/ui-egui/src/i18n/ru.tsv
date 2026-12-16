@@ -693,7 +693,7 @@
 	Centre	По центру
 	Align right	Выровнять вправо
 	Justify	По ширине
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Стандартные шрифты; текст вне Windows-1252 пока не поддерживается.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Стандартные шрифты, греческий и кириллица — из встроенных шрифтов; другие письменности пока не поддерживаются.
 	Edit image	Редактировать изображение
 	Rotate counterclockwise	Повернуть против часовой стрелки
 	Rotate clockwise	Повернуть по часовой стрелке
@@ -1129,7 +1129,7 @@
 	Hidden text	Скрытый текст
 	Hidden layers	Скрытые слои
 	Links, actions and JavaScripts	Ссылки, действия и JavaScript
-	Private data of other applications	Личные данные других приложения
+	Private data of other applications and page thumbnails	Личные данные других приложений и эскизы страниц
 	None found	Ничего не найдено
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	Поля формы расплющены: их значения остаются видимыми. Сохранение перезаписывает весь файл.
 	Remove	Удалить
@@ -2021,7 +2021,7 @@
 	Created a PDF from {n} files; left out: {names}	PDF создан из файлов: {n}; пропущены: {names}
 	Created a PDF from the first {n} files	PDF создан из первых файлов: {n}
 	Go to page…	Перейти на страницу…
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Стандартные шрифты не могут отобразить «{c}» ({code}). Пока в виде текста можно добавлять только западноевропейские символы.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Стандартные шрифты не могут отобразить «{c}» ({code}). Этот символ пока нельзя добавить как текст.
 	Larger pages	Крупнее страницы
 	Smaller pages	Мельче страницы
 	Reset page size	Сбросить размер страниц
@@ -2182,3 +2182,4 @@ key	Space	Пробел
 	Print cancelled: nothing was sent to {printer}	Печать отменена: на {printer} ничего не отправлено
 	Waiting its turn	Ожидает своей очереди
 	The job was cancelled before it started	Задание отменено до начала
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартные шрифты, шрифты самой страницы, а также греческий и кириллица из встроенных шрифтов; другие системы письма пока не поддерживаются.

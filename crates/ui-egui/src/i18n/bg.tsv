@@ -385,7 +385,7 @@
 	Centre	Центрирай
 	Align right	Подравни вдясно
 	Justify	Двустранно подравняване
-	Standard fonts; text outside Windows-1252 isn't supported yet.	Стандартни шрифтове; текст извън Windows-1252 все още не се поддържа.
+	Standard fonts, with Greek and Cyrillic drawn from the bundled faces; other scripts aren't supported yet.	Стандартни шрифтове, с гръцки и кирилица от вградените шрифтове; други писмености все още не се поддържат.
 	Edit image	Редактирай изображение
 	Rotate counterclockwise	Завърти обратно на часовниковата стрелка
 	Rotate clockwise	Завърти по часовниковата стрелка
@@ -820,7 +820,7 @@
 	Hidden text	Скрит текст
 	Hidden layers	Скрити слоеве
 	Links, actions and JavaScripts	Връзки, действия и JavaScript скриптове
-	Private data of other applications	Лични данни на други приложения
+	Private data of other applications and page thumbnails	Лични данни на други приложения и миниатюри на страници
 	None found	Няма открити
 	Form fields are flattened: their values stay visible. Saving rewrites the whole file.	Полетата на формуляри се сплескват: стойностите им остават видими. Записването презаписва целия файл.
 	Remove	Премахни
@@ -2069,7 +2069,7 @@ action wizard	Start	Старт
 	Clear Recent Files	Изчисти последно отваряните файлове
 	Remove from Recent	Премахни от последно отваряните
 	Remove {name} from Recent	Премахни {name} от последно отваряните
-	The standard fonts can't draw “{c}” ({code}). Only Western European characters can be added as text for now.	Стандартните шрифтове не могат да покажат „{c}“ ({code}). Засега като текст могат да се добавят само западноевропейски символи.
+	The fonts can't draw “{c}” ({code}). This character can't be added as text yet.	Стандартните шрифтове не могат да покажат „{c}“ ({code}). Този символ все още не може да се добави като текст.
 	Larger pages	По-големи страници
 	Smaller pages	По-малки страници
 	Reset page size	Възстанови размера на страниците
@@ -2219,3 +2219,4 @@ key	Space	Интервал
 	Print cancelled: nothing was sent to {printer}	Печатът е отменен: нищо не беше изпратено към {printer}
 	Waiting its turn	Чака своя ред
 	The job was cancelled before it started	Задачата беше отменена, преди да започне
+	Standard fonts, the page's own fonts, and Greek and Cyrillic from the bundled faces; other scripts aren't supported yet.	Стандартните шрифтове, шрифтовете на самата страница и гръцкият и кирилският от вградените шрифтове; други писмености все още не се поддържат.

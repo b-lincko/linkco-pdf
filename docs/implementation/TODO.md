@@ -10,11 +10,11 @@ Scope: **222 recommendations + 384 existing gaps + 23 scope reviews**, plus boun
 
 P0 is a safety priority, not a universal scheduling stage. Gates for a new collaboration service stay attached to that advanced service; native mobile work is future. Never launch such a surface before its safety gates pass.
 
-**Active component:** B055 · **Active stage:** basic
+**Active component:** B060 · **Active stage:** basic
 
-## Basic (386 records)
+## Basic (391 records)
 
-complete: 58, in_progress: 7, pending: 321
+complete: 58, implemented: 5, in_progress: 7, pending: 321
 
 | ID | TODO | Priority | Status | Related tasks |
 |---|---|---|---|---|
@@ -73,6 +73,11 @@ complete: 58, in_progress: 7, pending: 321
 | B053 | [x] Flattening keeps a comment it cannot draw (REC-C01) | P0 | complete | REC-C01 |
 | B054 | [x] Export a JPEG that a filter wraps (GAP-core.image-filters) | P0 | complete | GAP-core.image-filters |
 | B055 | [x] Halfwidth Korean keeps its word gaps (GAP-edit.rtl-cjk-editing) | P0 | complete | GAP-edit.rtl-cjk-editing |
+| B056 | [ ] Sanitize removes page thumbnails (REC-S01) | P0 | implemented | REC-S01; REC-S08 |
+| B057 | [ ] A comment without text is saved without /Contents (REC-C01) | P0 | implemented | REC-C01 |
+| B058 | [ ] Drop bookmarks left pointing nowhere by a page delete (REC-P05) | P0 | implemented | REC-P05 |
+| B059 | [ ] Draw added Greek and Cyrillic text (REC-E03) | P0 | implemented | REC-E03; GAP-edit.rtl-cjk-editing |
+| B060 | [ ] Added text in a font the page already embeds (REC-E03) | P0 | implemented | REC-E03; GAP-edit.rtl-cjk-editing |
 | GAP-a11y.app-screen-reader | [ ] Screen-reader support for the app (AccessKit) | P0 | pending | REC-A02 |
 | GAP-a11y.keyboard-only | [ ] Full keyboard operation of the app | P0 | pending | REC-A01 |
 | GAP-comment.appearance-generation | [ ] Generate correct appearances for every markup type | P0 | pending | REC-C01 |
@@ -407,11 +412,11 @@ complete: 58, in_progress: 7, pending: 321
 
 ## Advanced (210 records)
 
-pending: 210
+implemented: 1, pending: 209
 
 | ID | TODO | Priority | Status | Related tasks |
 |---|---|---|---|---|
-| GAP-form.js-host | [ ] JavaScript engine with the Acrobat object model subset | P0 | pending | REC-F10 |
+| GAP-form.js-host | [ ] JavaScript engine with the Acrobat object model subset | P0 | implemented | REC-F10 |
 | REC-H11 | [ ] Version history and optimistic concurrency for shared files | P0 | pending | '- |
 | GAP-a11y.autotag | [ ] Automatically tag a document | P1 | pending | REC-A04 |
 | GAP-a11y.autotag-fields | [ ] Autotag form fields | P1 | pending | REC-A04 |
@@ -1907,3 +1912,246 @@ component touches neither. That is the gate working, not a skip of a required jo
 - Local evidence: crates/render/src/text.rs::fake_bold_duplicates_are_removed: runs again after the attribute the insert displaced was restored.
 - Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
 - CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/46589009081
+
+### B056: Sanitize removes page thumbnails (REC-S01)
+
+- Status: **implemented**; parent(s): REC-S01, REC-S08.
+- Acceptance: A page's `/Thumb` -- a picture of the page as it was -- goes with the page's other private data
+through both Remove Hidden Information and Sanitize, so a sanitized file no longer shows what had
+been removed from a page. Only a page's own entry is swept: elsewhere `/Thumb` is a name a producer
+chose and is left alone. Purified text: Sanitize's PrivateData category counts and removes it.
+
+- Audit: Reached from the upstream comparison at 1c13cd68: upstream took page thumbnails out with the
+private-data keys (2679cf18, #6749) and our sanitize left them.
+
+Redaction already handled this, and that is why it went unnoticed: `apply` removes `/Thumb` from a
+page it redacts (`crates/redact/src/lib.rs:390`). Sanitize is the other path -- the one where
+nothing was redacted, so `apply` never runs -- and it removed only `/PieceInfo`. A file cleaned by
+Sanitize alone kept a full picture of every page as it was before whatever had been removed.
+
+What the port had to be careful about:
+- `/Thumb` is a page entry. Elsewhere it is a name a producer chose (a collection item's field), so
+  it is not swept like `/PieceInfo` is: the source of the list is the page tree, not every
+  dictionary key of that name.
+- The page walk stops at its own limits and does not visit a page outside the tree, which a full
+  save still writes when a destination names it. `page_thumbnails` adds every object that says
+  `/Type /Page`, and every leaf of a page-tree node that says neither `/Type /Page` nor
+  `/Type /Pages`, so a leaf the walk gave up before reaching is still cleaned.
+- Count and removal now agree: `scan` counts what `remove_hidden` unlinks. The count is read before
+  anything is removed, so a category that reports 4 removes 4.
+
+- Ci: partial
+- Notes: The category label said "Private data of other applications" and now also removes thumbnails, so
+the label says so and its 15 translations were updated with it. Left unchanged it would have been a
+list that under-describes what the button does.
+
+Two tests: the sanitize path (count 4, all thumbs gone, neither marker in a full save) and a
+`/Thumb` that is a collection field rather than a picture, which must survive. The second also pins
+the "nothing to remove" contract: `remove_hidden` returns `NothingToApply` rather than an empty Ok.
+
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724: the test job passes on Ubuntu with craft-fonts and on Windows, as do
+Clippy, rustfmt and the wasm32 check, so the tests above ran and passed. The run as a whole is red
+because `Audit dependencies` fails on RUSTSEC-2026-0649 and -0650 (serde_json 1.0.151, published
+after main's last green run); this branch changes no dependency. Recorded as implemented, not
+complete, until an audit-clean run exists.
+
+- Local evidence: crates/redact/src/tests.rs::sanitize_removes_page_thumbnails: PrivateData counts 4, all thumbnails and /PieceInfo go, neither thumbnail marker survives a full save, a rescan counts 0.
+- Local evidence: crates/redact/src/tests.rs::a_thumb_that_is_not_a_page_entry_is_left_alone: a collection schema's Thumb field is untouched and the call reports NothingToApply.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
+
+### B057: A comment without text is saved without /Contents (REC-C01)
+
+- Status: **implemented**; parent(s): REC-C01.
+- Acceptance: A new comment with no text has no `/Contents` key, and clearing a comment's text removes the key
+rather than writing an empty string, so macOS Preview does not mark a highlight as holding a note.
+Reading is unchanged: a comment with no key reads back as no text.
+
+- Audit: Reached from the upstream comparison: upstream stopped writing an empty `/Contents` (b026f59f,
+#7434). Ours wrote one unconditionally in `base_dict`, which every new comment goes through, and
+`set_contents` wrote an empty one when the text was cleared.
+
+The failure is a cross-reader one and easy to miss from inside this app: everything here reads
+`/Contents` through a helper that turns a missing key into an empty string, so the app looked
+correct. macOS Preview treats the presence of the key -- even empty -- as "this markup has a note"
+and draws a note bubble on every highlight. Acrobat omits the key for a highlight without a note.
+
+- Ci: partial
+- Notes: Reading needed no change: `Summary.contents` is already `None` when the key is absent, and the test
+helper `text()` already returns "" for it, which is why nothing else had to move.
+
+The new test covers both directions (created without text, and cleared after) and asserts the
+summary agrees, so a reader that lists comments sees the same thing as the file.
+
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724: the test job passes on Ubuntu with craft-fonts and on Windows (the one red
+job is the dependency audit, which B056's note explains).
+
+- Local evidence: crates/annot/src/tests.rs::a_comment_without_text_is_saved_without_contents: a textless highlight has no /Contents, a noted one keeps it, clearing removes it, and summaries agree.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
+
+### B058: Drop bookmarks left pointing nowhere by a page delete (REC-P05)
+
+- Status: **implemented**; parent(s): REC-P05.
+- Acceptance: Deleting pages takes the bookmarks that only led to them out of the outline, instead of leaving
+headings that point nowhere. A bookmark with surviving children stays as the heading for them, and
+the removal cascades: a heading whose last child goes with the delete goes too. A bookmark that
+never had a destination is not swept by an unrelated delete, and `/Count` is recomputed.
+
+- Audit: Reached from the upstream comparison: upstream dropped the bookmarks of deleted pages (d9926554,
+#2902). Ours stripped the destination and left the item, so the outline of a document whose pages had
+been deleted filled up with headings that go nowhere.
+
+The port needed two things our outline module did not have -- `tree` (one walk, each item under one
+parent) and `unlink_items` (relink around the removed items, fixing a parent whose `/First` or
+`/Last` still leads into one it does not own) -- and the cascade in `delete_pages`. Only items that
+lost a destination in this call start it, which is what keeps an unrelated delete from sweeping a
+bookmark that never had one.
+
+- Ci: partial
+- Notes: `deleted_pages_are_not_kept_by_what_points_at_them` asserted the old behaviour in so many words --
+it checked that the bookmark was still there with no `/Dest` -- so it now asserts the outline is
+empty and the catalog's `/Outlines` went with it. That is the fix, not a test bent to fit.
+
+The cascade is linear: each item counts its remaining children and a removal notifies its one
+parent, so no walk is repeated per removal.
+
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724: the test job passes on Ubuntu with craft-fonts and on Windows. That run
+also caught two defects here: the tests built their headings with `add_bookmark`, which always
+writes a destination, and an emptied outline root was left in the catalog. Both are fixed.
+
+- Local evidence: crates/organize/src/tests.rs::deleting_a_page_drops_bookmarks_that_no_longer_lead_anywhere: a heading keeps its surviving child and its /Count, a leaf that only went to the deleted page is gone.
+- Local evidence: crates/organize/src/tests.rs::bookmarks_emptied_by_a_delete_cascade_up: three levels collapse when the only leaf went.
+- Local evidence: crates/organize/src/tests.rs::a_bookmark_without_a_destination_survives_an_unrelated_delete: a heading that never had one is left alone.
+- Local evidence: crates/organize/src/tests.rs::deleted_pages_are_not_kept_by_what_points_at_them: updated to the new behaviour -- the outline is empty and /Outlines is gone.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
+
+### B059: Draw added Greek and Cyrillic text (REC-E03)
+
+- Status: **implemented**; parent(s): REC-E03, GAP-edit.rtl-cjk-editing.
+- Acceptance: Added text in Greek or Cyrillic is drawn with the faces bundled with the app instead of being
+refused, and copies and searches back to the characters that were typed through `/ToUnicode`. A
+mixed line keeps its Latin in the standard font. A character no bundled face covers is still
+refused with its name, never saved as `?`.
+
+- Audit: Reached from the upstream comparison: upstream let added text use the bundled Latin face (86db88e6,
+#9016). Ours refused anything outside WinAnsiEncoding, so Greek and Cyrillic could not be added at
+all -- while the faces shipped with the build draw them, and `text_edit` already uses their Cyrillic
+and Greek coverage for existing text (`crates/edit/src/text.rs:791`). The two paths disagreed about
+what the same faces can do.
+
+Upstream's route is an embedded Type 0 font. This tree has no composite-font writer -- every `Type0`
+here is read, never written -- so the port takes the writer it does have: the Type 3 fallback that
+`text_edit` uses for Japanese. It fits: one font per item, glyphs as charprocs, `/ToUnicode` for
+copy and search. It is not the same thing as loading a font from disk, which stays a gap
+(`docs/added-text-fonts.md`).
+
+- Ci: partial
+- Notes: Three things in this port are mine rather than upstream's, and each is a place the port could have
+been wrong:
+
+1. `draw` copies the item's fonts into the resources *before* calling `type3_font`, which adds to
+   the map it is given. Without handing the page the map again, the font would have been in the
+   content stream and missing from `/Resources`: a page that draws nothing.
+2. Alignment has to measure the run in the face it is drawn with. Measured with the standard font's
+   advances, a centred or right-aligned Greek line sits off its mark -- visible, and not a rounding
+   error.
+3. Setting the whole line in a Gothic fallback face is wrong for a mixed line. Only the run that
+   needs it is substituted, so "Hello Привет" keeps its Latin in the font that was asked for.
+
+The UI said "only Western European characters can be added as text". That became false, so the
+warning and its 15 translations now name the character and say it cannot be added *yet*, and the
+"Standard fonts; text outside Windows-1252 isn't supported yet" footer says what the app does now.
+
+`type3_font`'s limits are inherited deliberately: 240 unique characters per item and one font per
+item. For a paragraph of Greek or Cyrillic that is not a real constraint; for a page of CJK it
+eventually would be, and that is a font-subsystem question, not this component's.
+
+Verified by CI at https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724 on Ubuntu with craft-fonts, which is the run that counts: without
+`CRAFT_FONTS_DIR` these tests skip themselves, so a green Windows run does not exercise the drawing
+path on its own. That run caught four defects here: a CR exempted from the undrawable check, a wrong
+assertion about the Type 3 run, a font-map lookup on the wrong object, and a font name parsed from
+the colour operator's line.
+
+A second audit pass then found the worst of them, which no test had covered: the warning and the
+drawing asked different questions ("does any face exist" versus "does a face cover this character"),
+so a character in the wide range that no face covers passed the check and was then drawn as `?` --
+the exact failure the check exists to prevent. One predicate (`drawn_by_fallback`) now answers both,
+and it takes the item's style exactly as `type3_font` does. The regression test asks the faces which
+characters they carry rather than assuming, because the comment above the range asserted full
+coverage and that assertion was false.
+
+- Local evidence: crates/edit/src/tests.rs::added_greek_and_cyrillic_are_drawn_and_read_back: Greek and Cyrillic are accepted and every character maps back through the Type 3 /ToUnicode CMap.
+- Local evidence: crates/edit/src/tests.rs::a_mixed_line_keeps_its_latin_in_the_standard_font: the Latin run stays a WinAnsi string, only the Cyrillic run is substituted.
+- Local evidence: crates/edit/src/tests.rs::added_text_no_face_draws_is_still_refused: a character no face covers is reported and refused, not saved as '?'.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/47816685724
+
+### B060: Added text in a font the page already embeds (REC-E03)
+
+- Status: **implemented**; parent(s): REC-E03, GAP-edit.rtl-cjk-editing.
+- Acceptance: An added text item can name a font resource the page already holds, and is then drawn in that
+font's own encoding: hex codes, its real advances for the wrap and the alignment, and its
+`/ToUnicode` for copy and search. The name is kept in `/PCAdded` as `/FontResource`, so an item
+reopened after a save is still set in the same font. A name the page does not hold, and a
+character the named font cannot encode, are both refused with what is missing named -- never drawn
+as a `?` and never silently re-set in a standard face. Nothing is added to the page's resources:
+the font was already there.
+
+- Audit: This is the third precondition of `docs/added-text-fonts.md`: the named page font resource. It is
+much smaller than building a font and has a real use -- an item added in a document's own font
+should keep it, and added text can then use a script the page already carries without embedding
+anything, since real documents with embedded Cyrillic or CJK text have such a font.
+
+Upstream's `014f2c74` (#4978) is the same idea. Its second half -- a rebuilt Format-text panel with
+a font picker, **Load font…** and the installed fonts -- is upstream UI on craft (#8160) and has no
+counterpart here, so it is not ported.
+
+The path was chosen by the scope document rather than assumed: path 1 (the bundled faces through
+the existing Type 3 writer) is B059, path 2 (writing composite fonts from a user's file) is a font
+subsystem this tree has nothing of, and is still unscoped.
+
+- Ci: partial
+- Notes: Three things this had to get right:
+
+- The wrap and the alignment use the named font's advances, not Helvetica's. A document font is the
+  only thing that knows how wide its glyphs are, and measuring with the wrong one puts a centred
+  line off its mark -- the same mistake B059 made with the Type 3 face.
+- The text is written as a hex string, not a literal: a composite font's code can be any byte,
+  including `(`, `)` and `\`, and a literal would need escaping per byte.
+- Validation asks the named font what it can encode, which is a different question from the
+  standard-face rules. A space the font does not map is refused with U+0020 named.
+
+The Format-text picker lists the page's own fonts above the standard three, and choosing one sets
+the item's `/FontResource`; choosing a standard face clears it. The engine side of that is
+`Document::page_fonts`, refreshed where `added` is refreshed -- at open and after every edit -- so
+the list follows the document. An earlier revision of this note said a picker would need a cache
+because the app holds document bytes; that was wrong: `Editor` keeps a live
+`pdfcraft_cos::Document`, and `list_added` already reads it on every edit. No cache was needed.
+
+Auditing the picker found a control that lied. `draw_in_document_font` uses the item's size, colour
+and alignment, but bold and italic belong to a standard face: a document font resource is one face,
+and there is no bold `/F1` to reach for. With a page font chosen, B and I were live and did
+nothing -- worse than before the picker existed, because it was now one click away. They are
+disabled while a page font is named, and the UI test asserts it both ways.
+
+CI: ubuntu and windows tests pass, the wasm32 check passes, and rustfmt is clean. The dependency
+audit is red on RUSTSEC-2026-0649 and RUSTSEC-2026-0650, both in `serde_json 1.0.151`, which the
+workspace pins as `"1"`: they were published after main was last green, so they are not caused by
+this change, and they cannot be cleared from here -- the registry hosts are unreachable in this
+environment and there is no Rust toolchain to resolve a bump. They need a `cargo update` where
+the network is available. The two test failures this job first reported were real and are fixed:
+the fixture wrote its `/W` array with a leading `0`, which the parser read as the start of a
+two-integer range and skipped, so the widths for the low codes were lost and the refusal named
+the wrong character; and one assertion assumed the bundled faces were absent, which is only true
+of a build without the `craft-fonts` feature.
+
+- Local evidence: crates/edit/src/tests.rs::added_text_can_be_drawn_in_a_font_the_page_already_has: Greek text with no standard-face glyphs is drawn in the page's Type 0 font, as two-byte hex, the name survives /PCAdded, and the page gains no font resource.
+- Local evidence: crates/edit/src/tests.rs::added_text_naming_a_font_the_page_lacks_is_refused: the missing name is in the error.
+- Local evidence: crates/edit/src/tests.rs::a_document_font_that_cannot_encode_a_character_is_refused: U+4E2D and the font name are in the error, not drawn as '?'.
+- Local evidence: crates/edit/src/tests.rs::added_text_can_be_drawn_in_a_font_the_page_already_has: a space the font does not map is refused with U+0020 and the font named, and the text is not drawn in the page's font unless it is named.
+- Local evidence: crates/edit/src/tests.rs::page_font_names_lists_what_the_page_already_embeds: F1, then DocFont and F1.
+- Local evidence: crates/ui-egui/tests/content.rs::the_format_panel_offers_the_fonts_the_page_already_has: the picker lists the page's /Helv, choosing it sets /FontResource, and choosing Times clears it.
+- Local evidence: docs/implementation/build_backlog.py --check and build_capabilities.py --check: pass; 60 implementation unittests pass.
+- CI run: https://github.com/b-lincko/linkco-pdf/actions/runs/48053315204
