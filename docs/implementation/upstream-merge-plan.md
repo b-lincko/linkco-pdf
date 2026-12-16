@@ -35,15 +35,17 @@ series applied, run:
 python3 docs/implementation/prepare_upstream.py --apply-ports --dest .cache/upstream-integration/with-ports
 ```
 
-The first patch in `integration/upstream-patches/` adapts the fork's machine-readable tool-error
-kinds for upstream's reorganized automation crate. It adds structured MCP failures for normal
-session calls and the compact `tool_call` route, without changing upstream's JSON-RPC response to
-unknown direct tool names. The patch preserves upstream's three current error variants (`usage`,
-`unsupported`, and `failed`); fork-only `malformed`, `refused`, profiles, schema versioning, other
-compact/meta and extra-tool errors, and CLI exit-code behavior are **not** ported yet. This is a
+The patches in `integration/upstream-patches/` adapt the fork's machine-readable tool-error
+kinds for upstream's reorganized automation crate. They add structured MCP failures for normal
+session calls, compact `tool_call` and `tool_search`, and untyped router/session failures; panics
+and router/session failures receive the generic `failed` kind. Unknown direct tool names retain
+upstream's JSON-RPC response. The series preserves upstream's three current error variants (`usage`,
+`unsupported`, and `failed`); fork-only `malformed`, `refused`, profiles, schema versioning,
+fine-grained router error kinds, and CLI exit-code behavior are **not** ported yet. This is a
 partial patch against the pinned upstream tree, not a merge into the fork's normal build. The
-`Upstream-first port checks` workflow fetches that exact revision and runs the staged Rust tests;
-results must be checked before relying on them.
+`Upstream-first port checks` workflow fetches that exact revision and runs the staged Rust tests.
+The first patch passed both targeted Linux Rust tests in [CI run 49750906122](https://github.com/b-lincko/linkco-pdf/actions/runs/49750906122);
+the second patch awaits CI.
 
 ## Integration order
 

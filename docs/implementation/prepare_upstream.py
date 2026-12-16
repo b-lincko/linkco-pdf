@@ -17,7 +17,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = "f011075313f596862085764cbcdf9438df7f3ae2"
-PATCHES = (ROOT / "integration/upstream-patches/0001-structured-tool-errors.patch",)
+PATCHES = (
+    ROOT / "integration/upstream-patches/0001-structured-tool-errors.patch",
+    ROOT / "integration/upstream-patches/0002-typed-meta-tool-errors.patch",
+)
 
 
 def unpack(archive: Path, target: Path) -> None:

@@ -1,0 +1,86 @@
+--- a/crates/automation/src/mcp.rs
++++ b/crates/automation/src/mcp.rs
+@@ -190,14 +190,14 @@
+                     check_keys(name, &args, &["query", "category", "name"]).map_err(|e| (INVALID_PARAMS, e))?;
+                     return Ok(match search_tools(&args) {
+                         Ok(found) => call_result(vec![Content::Json(found)]),
+-                        Err(message) => tool_error(&message),
++                        Err((kind, message)) => typed_tool_error(kind, &message),
+                     });
+                 }
+                 if self.compact && name == TOOL_CALL {
+                     check_keys(name, &args, &["name", "arguments"]).map_err(|e| (INVALID_PARAMS, e))?;
+                     let (inner, inner_args) = match unwrap_tool_call(&args) {
+                         Ok(pair) => pair,
+-                        Err(message) => return Ok(tool_error(&message)),
++                        Err(message) => return Ok(typed_tool_error("usage", &message)),
+                     };
+                     if let Some(result) = self.automation.call_extra(&inner, &inner_args) {
+                         return Ok(extra_result(&inner, result));
+@@ -341,21 +341,23 @@
+ }
+
+ /// `tool_search`: filter the tool table by query and category, or describe one tool in full.
+-fn search_tools(args: &Value) -> Result<Value, String> {
++fn search_tools(args: &Value) -> Result<Value, (&'static str, String)> {
++    let usage = |message: String| ("usage", message);
+     if !(args.is_object() || args.is_null()) {
+-        return Err(format!("{TOOL_SEARCH} takes an object with optional query, category and name"));
++        return Err(usage(format!("{TOOL_SEARCH} takes an object with optional query, category and name")));
+     }
+-    check_keys(TOOL_SEARCH, args, &["query", "category", "name"])?;
++    check_keys(TOOL_SEARCH, args, &["query", "category", "name"]).map_err(usage)?;
+     let text = |key: &str| match args.get(key) {
+         None | Some(Value::Null) => Ok(None),
+         Some(Value::String(s)) => Ok(Some(s.trim())),
+-        Some(_) => Err(format!("{TOOL_SEARCH}: {key} must be a string")),
++        Some(_) => Err(usage(format!("{TOOL_SEARCH}: {key} must be a string"))),
+     };
+     let (query, category, name) = (text("query")?, text("category")?, text("name")?);
+     let all = crate::tools();
+     if let Some(name) = name {
+-        let t =
+-            all.iter().find(|t| t.name == name).ok_or_else(|| format!("unknown tool {name:?}; call {TOOL_SEARCH} without name to list the tools"))?;
++        let t = all.iter().find(|t| t.name == name).ok_or_else(|| {
++            ("unsupported", format!("unknown tool {name:?}; call {TOOL_SEARCH} without name to list the tools"))
++        })?;
+         return Ok(json!({ "tool": {
+             "name": t.name, "title": t.title, "category": category_of(t.name), "description": t.description,
+             "read_only": t.read_only, "destructive": t.destructive, "input_schema": t.input_schema,
+@@ -426,7 +428,7 @@
+
+ /// A failed tool call, as the agent should read it.
+ fn tool_error(message: &str) -> Value {
+-    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
++    typed_tool_error("failed", message)
+ }
+
+ /// A typed automation failure, retaining the text block for older clients.
+@@ -627,6 +629,27 @@
+     }
+
+     #[test]
++    fn compact_meta_failures_are_typed() {
++        let mut server = McpServer::new(Automation::new()).with_compact(true);
++        for (name, args, expected) in [
++            ("tool_search", json!({ "query": 7 }), "usage"),
++            ("tool_search", json!({ "name": "no_such_tool" }), "unsupported"),
++            ("tool_call", json!({ "arguments": {} }), "usage"),
++        ] {
++            let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
++            let reply = server.handle(&request).unwrap();
++            let result = &reply["result"];
++            assert_eq!(result["isError"], true, "{result}");
++            assert_eq!(result["structuredContent"]["error"]["kind"], expected, "{result}");
++            assert_eq!(result["structuredContent"]["error"]["message"], result["content"][0]["text"]);
++        }
++        let extra = super::extra_result("ui_probe", Err("router failure".into()));
++        assert_eq!(extra["structuredContent"]["error"]["kind"], "failed");
++        let panic = super::guarded_tool(|| panic!("synthetic tool failure")).unwrap();
++        assert_eq!(panic["structuredContent"]["error"]["kind"], "failed");
++    }
++
++    #[test]
+     fn conventions_panic_is_a_tool_error() {
+         let r = super::guarded_tool(|| panic!("synthetic tool failure")).unwrap();
+         assert_eq!(r["isError"], true);
