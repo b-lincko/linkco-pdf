@@ -45,7 +45,9 @@ fine-grained router error kinds, and CLI exit-code behavior are **not** ported y
 partial patch against the pinned upstream tree, not a merge into the fork's normal build. The
 `Upstream-first port checks` workflow fetches that exact revision and runs the staged Rust tests.
 The first patch passed both targeted Linux Rust tests in [CI run 49750906122](https://github.com/b-lincko/linkco-pdf/actions/runs/49750906122);
-the second patch awaits CI.
+the first two patches passed all three targeted Linux Rust tests in [CI run 49754102600](https://github.com/b-lincko/linkco-pdf/actions/runs/49754102600).
+A third partial port adds worked MCP schema examples for `page_rotate` and `doc_set_info`, with a
+save/reopen test; it awaits CI. Other fork examples are not yet ported or verified on upstream.
 
 ## Integration order
 

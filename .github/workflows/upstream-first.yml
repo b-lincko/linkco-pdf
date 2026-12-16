@@ -38,7 +38,7 @@ jobs:
       - name: Check formatting of ported modules
         working-directory: .cache/upstream-integration/f011075313f5
         run: |
-          if ! rustfmt --check --edition 2024 crates/automation/src/error.rs crates/automation/src/mcp.rs > /tmp/port-fmt.log 2>&1; then
+          if ! rustfmt --check --edition 2024 crates/automation/src/error.rs crates/automation/src/mcp.rs crates/automation/src/tools.rs > /tmp/port-fmt.log 2>&1; then
             diff_text="$(head -c 8000 /tmp/port-fmt.log | sed -e 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
             printf '::error title=Upstream port formatting::%s\n' "$diff_text"
             exit 1
@@ -52,3 +52,6 @@ jobs:
       - name: Test compact meta-tool error kinds
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib compact_meta_failures_are_typed
+      - name: Test worked examples through save and reopen
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --lib worked_examples_are_listed_and_survive_save_reopen
