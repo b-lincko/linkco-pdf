@@ -1,0 +1,103 @@
+--- a/crates/automation/src/tools.rs
++++ b/crates/automation/src/tools.rs
+@@ -1954,9 +1954,14 @@
+ }
+
+ /// Add verified worked examples without changing the canonical argument schema.
+-pub(crate) fn schema_with_example(tool: &ToolDef) -> Value {
++pub fn schema_with_example(tool: &ToolDef) -> Value {
+     let example = match tool.name {
+         "page_rotate" => Some(json!({ "doc": 1, "pages": [1], "degrees": 90 })),
++        "page_delete" => Some(json!({ "doc": 1, "pages": [2] })),
++        "page_move" => Some(json!({ "doc": 1, "pages": [3], "to": 1 })),
++        "page_reverse" => Some(json!({ "doc": 1 })),
++        "page_duplicate" => Some(json!({ "doc": 1, "pages": [1], "at": 2 })),
++        "page_insert_blank" => Some(json!({ "doc": 1, "at": 2 })),
+         "doc_set_info" => Some(json!({ "doc": 1, "key": "Title", "value": "Round trip" })),
+         _ => None,
+     };
+--- a/crates/automation/src/lib.rs
++++ b/crates/automation/src/lib.rs
+@@ -53,7 +53,7 @@
+ use serde_json::{Value, json};
+
+ pub use pdfcraft_render::Pixels;
+-pub use tools::{ToolDef, tools};
++pub use tools::{ToolDef, schema_with_example, tools};
+
+ use text_cache::TextCache;
+
+--- a/crates/automation/src/mcp.rs
++++ b/crates/automation/src/mcp.rs
+@@ -686,6 +686,45 @@
+     }
+
+     #[test]
++    fn page_examples_survive_save_reopen() {
++        let cases = [
++            ("page_delete", 2, 2),
++            ("page_move", 3, 1),
++            ("page_reverse", 3, 1),
++            ("page_duplicate", 4, 4),
++            ("page_insert_blank", 4, 4),
++        ];
++        for (name, count, rotated_page) in cases {
++            let dir = tempfile::tempdir().unwrap();
++            let automation = Automation::new().with_root(dir.path()).unwrap();
++            let mut server = McpServer::new(automation).with_compact(true);
++            let call = |server: &mut McpServer, name: &str, arguments: Value| {
++                let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
++                server.handle(&request).unwrap()["result"].clone()
++            };
++            let created = call(&mut server, "doc_create", json!({ "from": "blank", "pages": 3 }));
++            assert_eq!(created["structuredContent"]["doc"], 1);
++            let rotate = call(&mut server, "page_rotate", json!({ "doc": 1, "pages": [3], "degrees": 90 }));
++            assert_ne!(rotate["isError"], true, "{name}: {rotate}");
++            let found = call(&mut server, "tool_search", json!({ "name": name }));
++            let example = found["structuredContent"]["tool"]["input_schema"]["examples"][0].clone();
++            assert!(example.is_object(), "{name}: {found}");
++            let result = call(&mut server, name, example);
++            assert_ne!(result["isError"], true, "{name}: {result}");
++            let saved = call(&mut server, "doc_save", json!({ "doc": 1, "path": "example.pdf" }));
++            assert_ne!(saved["isError"], true, "{name}: {saved}");
++            let closed = call(&mut server, "doc_close", json!({ "doc": 1 }));
++            assert_ne!(closed["isError"], true, "{name}: {closed}");
++            let opened = call(&mut server, "doc_open", json!({ "path": "example.pdf" }));
++            let doc = opened["structuredContent"]["doc"].as_u64().unwrap();
++            let info = call(&mut server, "doc_info", json!({ "doc": doc }));
++            let pages = info["structuredContent"]["pages"].as_array().unwrap();
++            assert_eq!(pages.len(), count, "{name}");
++            assert_eq!(pages[rotated_page - 1]["rotation"], 90, "{name}");
++        }
++    }
++
++    #[test]
+     fn conventions_panic_is_a_tool_error() {
+         let r = super::guarded_tool(|| panic!("synthetic tool failure")).unwrap();
+         assert_eq!(r["isError"], true);
+--- a/apps/pdfcraft-cli/src/run.rs
++++ b/apps/pdfcraft-cli/src/run.rs
+@@ -18,7 +18,7 @@
+ pub(crate) fn tools() -> Result<(), CliError> {
+     let list: Vec<serde_json::Value> = pdfcraft_automation::tools()
+         .iter()
+-        .map(|t| serde_json::json!({ "name": t.name, "description": t.description, "read_only": t.read_only, "command": t.command, "input_schema": t.input_schema }))
++        .map(|t| serde_json::json!({ "name": t.name, "description": t.description, "read_only": t.read_only, "command": t.command, "input_schema": pdfcraft_automation::schema_with_example(t) }))
+         .collect();
+     stdout_line(format_args!("{}", serde_json::to_string_pretty(&list).unwrap_or_default()))?;
+     Ok(())
+--- /dev/null
++++ b/apps/pdfcraft-cli/tests/schema_examples.rs
+@@ -0,0 +1,12 @@
++//! Worked examples appear in the same tool schema on the CLI and MCP surfaces.
++
++#[test]
++fn tools_list_has_worked_examples() {
++    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pdfcraft-cli")).arg("tools").output().unwrap();
++    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
++    let list: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
++    for name in ["page_rotate", "page_delete", "page_move", "page_reverse", "page_duplicate", "page_insert_blank", "doc_set_info"] {
++        let entry = list.iter().find(|t| t["name"] == name).unwrap();
++        assert!(entry["input_schema"]["examples"][0].is_object(), "{name}: {entry}");
++    }
++}
