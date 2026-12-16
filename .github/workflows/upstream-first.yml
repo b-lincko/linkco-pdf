@@ -58,6 +58,12 @@ jobs:
       - name: Test page examples through save and reopen
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib page_examples_survive_save_reopen
+      - name: Test typed filesystem refusals
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --lib filesystem_denials_are_typed_without_misclassifying_missing_files
+      - name: Test filesystem root protections
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --test it automation_roots::
       - name: Test search failures, retry, and continuation
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib search_

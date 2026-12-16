@@ -39,9 +39,12 @@ The patches in `integration/upstream-patches/` adapt the fork's machine-readable
 kinds for upstream's reorganized automation crate. They add structured MCP failures for normal
 session calls, compact `tool_call` and `tool_search`, and untyped router/session failures; panics
 and router/session failures receive the generic `failed` kind. Unknown direct tool names retain
-upstream's JSON-RPC response. The series preserves upstream's three current error variants (`usage`,
-`unsupported`, and `failed`); fork-only `malformed`, `refused`, profiles, schema versioning,
-fine-grained router error kinds, and CLI exit-code behavior are **not** ported yet. This is a
+upstream's JSON-RPC response. A sixth patch adds the fork's `refused` kind for filesystem-root
+denials, retaining `failed` for missing files within the permitted root. Other refusal paths and
+profiles remain unported, as do `malformed`, schema versioning, fine-grained router error kinds,
+and CLI exit-code behavior. Upstream's open error type currently conflates some malformed, empty,
+and internal failures, so assigning `malformed` without further engine work would misclassify them.
+This is a
 partial patch against the pinned upstream tree, not a merge into the fork's normal build. The
 `Upstream-first port checks` workflow fetches that exact revision and runs the staged Rust tests.
 The first patch passed both targeted Linux Rust tests in [CI run 49750906122](https://github.com/b-lincko/linkco-pdf/actions/runs/49750906122);
@@ -49,7 +52,7 @@ the first two patches passed all three targeted Linux Rust tests in [CI run 4975
 A third partial port adds worked MCP schema examples for `page_rotate` and `doc_set_info`, with a
 save/reopen test, which passed with the other staged tests in [CI run 49757866238](https://github.com/b-lincko/linkco-pdf/actions/runs/49757866238).
 A fourth patch adds five page-editing examples and exposes the examples in the CLI tool listing;
-its five page examples passed the save/reopen test in [CI run 49760637405](https://github.com/b-lincko/linkco-pdf/actions/runs/49760637405); the CLI listing test was still running when last checked. Other fork examples are not yet ported or verified on upstream.
+its five page examples and CLI listing passed in [CI run 49766199469](https://github.com/b-lincko/linkco-pdf/actions/runs/49766199469). Other fork examples are not yet ported or verified on upstream.
 
 ### Search extraction warnings reconciliation
 
@@ -58,11 +61,10 @@ pinned upstream snapshot: upstream `crates/automation/src/pages.rs` already repo
 limits the warning list and error text, marks the result incomplete, and preserves continuation
 and readable matches. Upstream's `crates/automation/src/tests.rs` contains focused tests for
 failure handling, warning bounds, and continuation. This is a source-level comparison, not a
-claim that the full fork search implementation or its schema versioning has been reconciled, nor
-that these upstream tests were run by the staged workflow. Those tests must still be included in
-integration validation. The fifth patch carries an additional fork-relevant regression test for
+claim that the full fork search implementation or its schema versioning has been reconciled.
+The fifth patch carries an additional fork-relevant regression test for
 retrying a failed extraction without re-extracting cached successful pages, and the staged workflow
-runs it alongside upstream's search tests. Results are pending CI.
+runs it alongside upstream's search tests; these passed in [CI run 49766199469](https://github.com/b-lincko/linkco-pdf/actions/runs/49766199469). The sixth patch's filesystem refusal tests are pending CI.
 
 ## Integration order
 
