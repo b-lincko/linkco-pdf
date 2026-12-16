@@ -69,10 +69,12 @@ runs it alongside upstream's search tests; these passed in [CI run 49766199469](
 ### Form completion guide
 
 The seventh patch adapts the fork's REC-F01 `form_completion` tool to upstream's live form-field
-model, preserving the result shape, required-field and tab-order rules. It includes an end-to-end
-regression for editing, undo and save/reopen; Rust CI is pending. This ports the automation tool,
-not the fork's separate `Session::form_completion` API, nor form appearance regeneration or push
-button behavior.
+model, preserving the result shape, required-field and tab-order rules; its edit, undo and
+save/reopen regression passed in [CI run 49796268845](https://github.com/b-lincko/linkco-pdf/actions/runs/49796268845).
+The eighth patch restores the fork's forms and session completion APIs, makes the automation tool
+use the shared implementation, and carries over the fork's regression suite with an added API parity
+test. CI for that patch is pending. Form appearance regeneration and push button behavior remain
+unported.
 
 ## Integration order
 

@@ -25,6 +25,7 @@ PATCHES = (
     ROOT / "integration/upstream-patches/0005-search-retry-regression.patch",
     ROOT / "integration/upstream-patches/0006-filesystem-refusal-kind.patch",
     ROOT / "integration/upstream-patches/0007-form-completion.patch",
+    ROOT / "integration/upstream-patches/0008-form-completion-engine-api.patch",
 )
 
 

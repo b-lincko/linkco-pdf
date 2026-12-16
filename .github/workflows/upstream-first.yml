@@ -67,6 +67,9 @@ jobs:
       - name: Test form completion through edit, undo, and save
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib form_completion_reports_live_required_fields_and_survives_save
+      - name: Test fork form completion regression suite
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --test it form_completion
       - name: Test search failures, retry, and continuation
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib search_
