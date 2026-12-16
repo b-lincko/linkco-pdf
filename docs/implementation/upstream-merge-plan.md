@@ -49,7 +49,18 @@ the first two patches passed all three targeted Linux Rust tests in [CI run 4975
 A third partial port adds worked MCP schema examples for `page_rotate` and `doc_set_info`, with a
 save/reopen test, which passed with the other staged tests in [CI run 49757866238](https://github.com/b-lincko/linkco-pdf/actions/runs/49757866238).
 A fourth patch adds five page-editing examples and exposes the examples in the CLI tool listing;
-its save/reopen and CLI tests await CI. Other fork examples are not yet ported or verified on upstream.
+its five page examples passed the save/reopen test in [CI run 49760637405](https://github.com/b-lincko/linkco-pdf/actions/runs/49760637405); the CLI listing test was still running when last checked. Other fork examples are not yet ported or verified on upstream.
+
+### Search extraction warnings reconciliation
+
+The fork's `text_find` extraction-warning change on PR #14 does not require a direct port to this
+pinned upstream snapshot: upstream `crates/automation/src/pages.rs` already reports failed pages,
+limits the warning list and error text, marks the result incomplete, and preserves continuation
+and readable matches. Upstream's `crates/automation/src/tests.rs` contains focused tests for
+failure handling, warning bounds, and continuation. This is a source-level comparison, not a
+claim that the full fork search implementation or its schema versioning has been reconciled, nor
+that these upstream tests were run by the staged workflow. Those tests must still be included in
+integration validation.
 
 ## Integration order
 
