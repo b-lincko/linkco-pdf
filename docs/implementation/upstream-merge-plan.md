@@ -47,7 +47,7 @@ partial patch against the pinned upstream tree, not a merge into the fork's norm
 The first patch passed both targeted Linux Rust tests in [CI run 49750906122](https://github.com/b-lincko/linkco-pdf/actions/runs/49750906122);
 the first two patches passed all three targeted Linux Rust tests in [CI run 49754102600](https://github.com/b-lincko/linkco-pdf/actions/runs/49754102600).
 A third partial port adds worked MCP schema examples for `page_rotate` and `doc_set_info`, with a
-save/reopen test; it awaits CI. Other fork examples are not yet ported or verified on upstream.
+save/reopen test, which passed with the other staged tests in [CI run 49757866238](https://github.com/b-lincko/linkco-pdf/actions/runs/49757866238). Other fork examples are not yet ported or verified on upstream.
 
 ## Integration order
 
