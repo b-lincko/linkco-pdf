@@ -706,6 +706,24 @@ fn image_export_rejects_an_oversized_filter_chain() {
 }
 
 #[test]
+fn image_export_refuses_oversized_mask_filter_chains_without_dropping_transparency() {
+    for key in [b"SMask".as_slice(), b"Mask"] {
+        for count in [pdfcraft_filters::MAX_CHAIN + 1, 4_000] {
+            let mut doc = Document::new_empty();
+            let mut mask = image_dict(1, 1, "DeviceGray", 8);
+            mask.set(b"Filter".to_vec(), Object::Array(vec![Object::name("FlateDecode"); count]));
+            let mask = doc.add(Object::Stream(Stream::from_raw(mask, vec![])));
+            let mut image = image_dict(1, 1, "DeviceRGB", 8);
+            image.set(b"Subtype".to_vec(), Object::name("Image"));
+            image.set(key.to_vec(), Object::Ref(mask));
+            let image = doc.add(Object::Stream(Stream::from_raw(image, vec![255, 0, 0])));
+            let error = image_file(&doc, image).unwrap_err();
+            assert!(error.contains("image mask: /Filter lists more than"), "{error}");
+        }
+    }
+}
+
+#[test]
 fn damaged_masks_and_sizes_never_panic() {
     for (w, h, mw, mh, data) in [(4, 2, -3, 1, vec![]), (4, 2, i64::MAX, 2, vec![0; 8]), (-4, 2, 4, 2, vec![0; 8]), (4, 2, 4, 2, vec![])] {
         let mut doc = from_images(&[("flat.png".into(), png_bytes(false))]).unwrap();

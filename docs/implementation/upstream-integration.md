@@ -29,8 +29,10 @@ dependency changes must therefore be reviewed along with each port.
   image filter chains before processing them. Our image export code has a different structure;
   its main-image path now rejects a direct `/Filter` array longer than the existing decoder limit
   before constructing the filter vector. A regression test covers a single JPEG filter and two
-  oversized arrays. This does not port upstream's indirect-filter/parameter normalization, nor
-  does it claim to protect mask streams or other decoding paths. Test and audit those separately.
+  oversized arrays. Referenced soft and stencil mask streams are now checked as well; an oversized
+  mask is refused rather than silently discarded, which could reveal pixels intended to be hidden.
+  Mask tests are awaiting CI. This does not port upstream's indirect-filter/parameter normalization
+  or protect unrelated decoding paths; test and audit those separately.
 - **Layer visibility automation — implemented.** Linux and Windows tests and wasm32 passed in
   [CI run 49562867500](https://github.com/b-lincko/linkco-pdf/actions/runs/49562867500). Adapted upstream's
   `layer_set` tool and rendering fixture from the pinned revision. It selects by name (including
