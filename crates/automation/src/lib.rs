@@ -48,6 +48,20 @@ pub use policy::{Policy, Profile};
 pub use schema::TOOL_SCHEMA_VERSION;
 pub use tools::{ToolDef, tools};
 
+// Search response budgets cover returned text, not glyph geometry or transient extraction.
+const FIND_MAX_MATCH_TEXT_BYTES: usize = 64 << 10;
+const FIND_MAX_RESPONSE_TEXT_BYTES: usize = 8 << 20;
+
+fn clip_match_text(mut text: String) -> (String, bool) {
+    let mut end = FIND_MAX_MATCH_TEXT_BYTES.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let truncated = end < text.len();
+    text.truncate(end);
+    (text, truncated)
+}
+
 /// One piece of a tool's result.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
@@ -1697,6 +1711,7 @@ impl Automation {
         let mut matches = Vec::new();
         let mut next = None;
         let mut stopped = false;
+        let mut response_text = 0usize;
         let (mut first, mut batch) = (start, 1usize);
         'pages: while first < n {
             let end = first.saturating_add(batch).min(n);
@@ -1710,7 +1725,17 @@ impl Automation {
                         next = Some(json!({ "start_page": page + 1, "skip": position }));
                         break 'pages;
                     }
-                    matches.push(json!({ "page": page + 1, "text": text.text_of(range.clone()), "rects": text.line_rects(range) }));
+                    let (matched, truncated) = clip_match_text(text.text_of(range.clone()));
+                    if response_text.saturating_add(matched.len()) > FIND_MAX_RESPONSE_TEXT_BYTES && !matches.is_empty() {
+                        next = Some(json!({ "start_page": page + 1, "skip": position }));
+                        break 'pages;
+                    }
+                    response_text += matched.len();
+                    let mut found = json!({ "page": page + 1, "text": matched, "rects": text.line_rects(range) });
+                    if truncated {
+                        found["text_truncated"] = json!(true);
+                    }
+                    matches.push(found);
                     if stop_at_limit && matches.len() == limit {
                         next = Some(json!({ "start_page": page + 1, "skip": position.saturating_add(1) }));
                         stopped = true;
@@ -2259,6 +2284,17 @@ fn write_atomic_using(
 mod tests {
     use super::*;
     use pdfcraft_platform::staging::STAGING_ATTEMPTS;
+
+    #[test]
+    fn search_match_text_clips_on_utf8_boundaries() {
+        let text = format!("{}éafter", "x".repeat(FIND_MAX_MATCH_TEXT_BYTES - 1));
+        let (clipped, truncated) = clip_match_text(text);
+        assert!(truncated);
+        assert_eq!(clipped.len(), FIND_MAX_MATCH_TEXT_BYTES - 1);
+        let (unchanged, truncated) = clip_match_text("short é".into());
+        assert!(!truncated);
+        assert_eq!(unchanged, "short é");
+    }
 
     #[test]
     fn text_results_survive_cache_bypass_and_keep_request_order() {

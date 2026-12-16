@@ -64,8 +64,10 @@ dependency changes must therefore be reviewed along with each port.
   limit. `start_page`, `skip`, and `stop_at_limit` support resumption, and the renderer no longer
   retains skipped or excess match ranges. The stop-early mode reads one page at a time. Existing
   extraction errors still fail the whole request; unlike upstream this does not yet add per-page
-  warnings, matched-text/response byte limits, or bound the flattened text of an individual page.
-  Cursor validity assumes the document and query are unchanged between calls.
+  warnings or bound the flattened text of an individual page. Match text is clipped to 64 KiB at
+  a UTF-8 boundary and total returned match text to 8 MiB, with `text_truncated` and a continuation
+  cursor respectively. These budgets do not cover match rectangles or transient allocations.
+  Cursor validity assumes the document and query are unchanged between calls. Schema version is 1.6.
 - **Separate conversion no-clobber publication — implemented, awaiting Rust tests.** Adapted the
   no-replace behavior from upstream commit [149ede00](https://github.com/storytold/pdfcraft/commit/149ede00).
   Converted bytes are staged and flushed, then linked atomically to the first free output name;
