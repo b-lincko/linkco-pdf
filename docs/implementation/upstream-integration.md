@@ -49,13 +49,22 @@ dependency changes must therefore be reviewed along with each port.
   behavior. Tests cover extra parameters, a skipped `/Crypt` entry, a single dictionary and no
   filters. The filter names array is still collected and indirect parameters remain unsupported;
   this is not a full port of upstream's stream normalization.
-- **Bounded automation text cache — implemented, awaiting Rust tests.** Adapted upstream's
+- **Bounded automation text cache — implemented.** Linux and Windows tests, wasm32 and the
+  dependency audit passed in [CI run 49726006089](https://github.com/b-lincko/linkco-pdf/actions/runs/49726006089). Adapted upstream's
   session-wide least-recently-used cache: retained page text is limited by an estimated 64 MiB
   and 4,096 pages; oversized entries bypass the cache, and a weak document-version reference
   prevents the cache from retaining obsolete PDF bytes. Active requests keep their own page
   references so eviction cannot lose results. Upstream cache tests and an integration-level
   cache-bypass test are included. The budget covers retained cache estimates, not transient
   extraction allocations or text still held by an active call.
+- **Separate conversion no-clobber publication — implemented, awaiting Rust tests.** Adapted the
+  no-replace behavior from upstream commit [149ede00](https://github.com/storytold/pdfcraft/commit/149ede00).
+  Converted bytes are staged and flushed, then linked atomically to the first free output name;
+  existing files, dangling symlinks and names claimed concurrently are not replaced. Existing output
+  limits and accounting still apply. Filesystems without hard-link support return an error rather than
+  silently falling back to overwrite. Tests cover concurrent writers, dangling symlinks, the output
+  budget and the end-to-end conversion tool. This does not address directory replacement races or
+  change publication behavior for other batch tools.
 
 ## Remaining work
 

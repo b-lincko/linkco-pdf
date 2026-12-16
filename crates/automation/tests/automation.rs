@@ -2133,6 +2133,24 @@ fn creating_from_multiple_files_through_tools() {
     assert!(!dir.join("out/a.pdf").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn separate_conversion_never_replaces_a_dangling_link() {
+    let dir = workdir("create-separate-link");
+    std::fs::write(dir.join("notes.txt"), b"hello").unwrap();
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    let link = dir.join("out/notes.pdf");
+    let away = dir.join("outside.pdf");
+    std::os::unix::fs::symlink(&away, &link).unwrap();
+    let mut a = auto(&dir);
+    let result = ok(&mut a, "doc_create_multiple", json!({ "paths": ["notes.txt"], "mode": "separate", "out_dir": "out" }));
+    assert!(result["files"][0]["output"].as_str().unwrap().ends_with("notes (2).pdf"), "{result}");
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    assert!(!away.exists());
+    let doc = ok(&mut a, "doc_open", json!({ "path": "out/notes (2).pdf" }))["doc"].as_u64().unwrap();
+    assert_eq!(page_text(&mut a, doc), ["hello"]);
+}
+
 #[test]
 fn creating_images_with_dpi_through_tools() {
     let dir = workdir("image-dpi");

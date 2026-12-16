@@ -1381,8 +1381,7 @@ impl Automation {
             out.push(match converted {
                 Ok((pdfcraft_engine::SourceKind::Pdf, ..)) => json!({ "path": p, "skipped": "already a PDF" }),
                 Ok((_, stem, pdf)) => {
-                    let target = unused(&dir, &stem);
-                    self.resources.write(&target, &pdf)?;
+                    let target = self.resources.write_unique(&dir, &stem, &pdf)?;
                     json!({ "path": p, "output": target.to_string_lossy(), "bytes": pdf.len() })
                 }
                 Err(e) => json!({ "path": p, "error": e }),
@@ -2129,13 +2128,40 @@ pub(crate) fn action_output(folder: &Path, name: &str, taken: &[PathBuf]) -> Pat
     (2..10_000u32).map(|n| child(folder, &format!("{stem} ({n}).pdf"))).find(|p| !p.exists() && !taken.contains(p)).unwrap_or(first)
 }
 
-/// `<stem>.pdf` in `dir`, or `<stem> (2).pdf` and so on when that name is taken.
-fn unused(dir: &Path, stem: &str) -> PathBuf {
+/// Publish complete bytes under the first free `<stem>.pdf`, `<stem> (2).pdf`, ... name.
+/// The hard link is an atomic no-replace operation: even a dangling symlink or a name taken
+/// after staging is treated as occupied. Filesystems without hard-link support return an error
+/// rather than falling back to an overwriting write.
+fn write_unique_atomic(dir: &Path, stem: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write as _;
     let first = child(dir, &format!("{stem}.pdf"));
-    if !first.exists() {
-        return first;
+    let name = first.file_name().ok_or_else(|| failed("output has no file name"))?.to_string_lossy();
+    let (temp, mut file) = create_staging(dir, &name, StagingName::SuffixThenTag, staging_suffixes()).map_err(failed)?;
+    let written = file.write_all(bytes).and_then(|()| sync_staged(&file, std::fs::File::sync_all));
+    drop(file);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(failed(e));
     }
-    (2..10_000u32).map(|n| child(dir, &format!("{stem} ({n}).pdf"))).find(|p| !p.exists()).unwrap_or(first)
+    let candidates = std::iter::once(first).chain((2..=10_000u32).map(|n| child(dir, &format!("{stem} ({n}).pdf"))));
+    for target in candidates {
+        match std::fs::hard_link(&temp, &target) {
+            Ok(()) => {
+                std::fs::remove_file(&temp).map_err(failed)?;
+                sync_dir(dir).map_err(failed)?;
+                return Ok(target);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // Windows can report an occupied destination as access denied.
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && target.symlink_metadata().is_ok() => {}
+            Err(e) => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(failed(e));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&temp);
+    Err(failed("all 10000 output names are occupied"))
 }
 
 /// Write via a temporary file in the same directory, then rename over the target.
@@ -2276,6 +2302,55 @@ mod tests {
 
     fn staged(dir: &Path, suffix: u64) -> PathBuf {
         dir.join(format!(".out.pdf.{suffix:016x}.pdfcraft-tmp"))
+    }
+
+    #[test]
+    fn unique_publication_never_replaces_concurrent_or_existing_outputs() {
+        let dir = staging_dir("unique-output");
+        std::fs::write(dir.join("report.pdf"), b"EXISTING").unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let (first, second) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                barrier.wait();
+                write_unique_atomic(&dir, "report", b"FIRST").unwrap()
+            });
+            let second = scope.spawn(|| {
+                barrier.wait();
+                write_unique_atomic(&dir, "report", b"SECOND").unwrap()
+            });
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(dir.join("report.pdf")).unwrap(), b"EXISTING");
+        assert_eq!(std::fs::read(&first).unwrap(), b"FIRST");
+        assert_eq!(std::fs::read(&second).unwrap(), b"SECOND");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "no temporary files left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unique_publication_treats_a_dangling_symlink_as_occupied() {
+        let dir = staging_dir("unique-symlink");
+        let link = dir.join("report.pdf");
+        let away = dir.join("outside.pdf");
+        std::os::unix::fs::symlink(&away, &link).unwrap();
+        let result = write_unique_atomic(&dir, "report", b"NEW").unwrap();
+        assert_eq!(result, dir.join("report (2).pdf"));
+        assert_eq!(std::fs::read(result).unwrap(), b"NEW");
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(!away.exists());
+    }
+
+    #[test]
+    fn unique_publication_enforces_the_output_budget_before_staging() {
+        let dir = staging_dir("unique-budget");
+        let budget = Budget::new(Limits { max_output_bytes: 1, ..Limits::default() });
+        assert!(matches!(budget.write_unique(&dir, "report", b"NO"), Err(ToolError::Refused(_))));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let output = budget.write_unique(&dir, "report", b"Y").unwrap();
+        assert_eq!(std::fs::read(output).unwrap(), b"Y");
+        assert_eq!(budget.json()["audit"]["bytes_written"], json!(1));
+        assert_eq!(budget.json()["audit"]["outputs_refused"], json!(1));
     }
 
     fn read(p: &Path) -> String {
