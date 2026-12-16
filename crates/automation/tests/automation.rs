@@ -163,8 +163,12 @@ fn text_find_continuations_cover_pages_and_same_page_matches() {
     let mut collected = Vec::new();
     let mut next = json!({ "start_page": 1, "skip": 0 });
     loop {
-        let result = ok(&mut a, "text_find", json!({ "doc": doc, "query": "1", "limit": 1,
-            "start_page": next["start_page"], "skip": next["skip"] }));
+        let result = ok(
+            &mut a,
+            "text_find",
+            json!({ "doc": doc, "query": "1", "limit": 1,
+            "start_page": next["start_page"], "skip": next["skip"] }),
+        );
         collected.extend(result["matches"].as_array().unwrap().iter().cloned());
         if result["complete"] == true {
             break;
@@ -176,8 +180,12 @@ fn text_find_continuations_cover_pages_and_same_page_matches() {
     let stopped = ok(&mut a, "text_find", json!({ "doc": doc, "query": "12", "limit": 1, "stop_at_limit": true }));
     assert_eq!(stopped["stopped_at_limit"], true);
     assert_eq!(stopped["complete"], false);
-    let empty = ok(&mut a, "text_find", json!({ "doc": doc, "query": "12", "limit": 1,
-        "start_page": stopped["next"]["start_page"], "skip": stopped["next"]["skip"] }));
+    let empty = ok(
+        &mut a,
+        "text_find",
+        json!({ "doc": doc, "query": "12", "limit": 1,
+        "start_page": stopped["next"]["start_page"], "skip": stopped["next"]["skip"] }),
+    );
     assert_eq!(empty["count"], 0);
     assert_eq!(empty["complete"], true);
     assert!(a.call("text_find", &json!({ "doc": doc, "query": "1", "start_page": 13 })).is_err());

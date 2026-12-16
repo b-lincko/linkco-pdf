@@ -98,14 +98,7 @@ impl PageText {
     }
 
     /// Return at most `limit` matches after `skip`, without retaining skipped matches.
-    pub fn find_opts_window(
-        &self,
-        needle: &str,
-        case_sensitive: bool,
-        whole_words: bool,
-        skip: usize,
-        limit: usize,
-    ) -> Vec<std::ops::Range<usize>> {
+    pub fn find_opts_window(&self, needle: &str, case_sensitive: bool, whole_words: bool, skip: usize, limit: usize) -> Vec<std::ops::Range<usize>> {
         let fold = |s: &str| if case_sensitive { s.to_string() } else { fold_case(s) };
         let needle: Vec<char> = fold(needle).split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
         if needle.is_empty() || limit == 0 {
