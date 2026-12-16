@@ -2343,9 +2343,8 @@ mod tests {
         assert_eq!(out["warnings"][0]["page"], 1);
         assert_eq!(out["warnings"][0]["error_truncated"], true);
         assert_eq!(out["warnings"][0]["error"].as_str().unwrap().len(), 1023);
-        let mut successful = |_: &Arc<Vec<u8>>, _: Option<Arc<str>>, pages: &[usize], _: usize| {
-            pages.iter().map(|&p| (p, Ok(PageText::default()))).collect()
-        };
+        let mut successful =
+            |_: &Arc<Vec<u8>>, _: Option<Arc<str>>, pages: &[usize], _: usize| pages.iter().map(|&p| (p, Ok(PageText::default()))).collect();
         let retry = automation.text_find_with(&Args(&search), &mut successful).unwrap();
         assert_eq!(retry["complete"], true);
         assert_eq!(retry["warning_count"], 0);
