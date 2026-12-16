@@ -64,7 +64,15 @@ failure handling, warning bounds, and continuation. This is a source-level compa
 claim that the full fork search implementation or its schema versioning has been reconciled.
 The fifth patch carries an additional fork-relevant regression test for
 retrying a failed extraction without re-extracting cached successful pages, and the staged workflow
-runs it alongside upstream's search tests; these passed in [CI run 49766199469](https://github.com/b-lincko/linkco-pdf/actions/runs/49766199469). The sixth patch's filesystem refusal tests are pending CI.
+runs it alongside upstream's search tests; these passed in [CI run 49766199469](https://github.com/b-lincko/linkco-pdf/actions/runs/49766199469). The sixth patch's filesystem refusal and upstream root-protection tests passed in [CI run 49784982196](https://github.com/b-lincko/linkco-pdf/actions/runs/49784982196).
+
+### Form completion guide
+
+The seventh patch adapts the fork's REC-F01 `form_completion` tool to upstream's live form-field
+model, preserving the result shape, required-field and tab-order rules. It includes an end-to-end
+regression for editing, undo and save/reopen; Rust CI is pending. This ports the automation tool,
+not the fork's separate `Session::form_completion` API, nor form appearance regeneration or push
+button behavior.
 
 ## Integration order
 
