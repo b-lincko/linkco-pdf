@@ -1,0 +1,41 @@
+--- a/crates/automation/src/tests.rs
++++ b/crates/automation/src/tests.rs
+@@ -140,6 +140,38 @@
+ }
+ 
+ #[test]
++fn search_retries_failed_pages_without_reextracting_successes() {
++    let mut a = Automation::new();
++    let id = search_document(&mut a, 2);
++    let args = json!({ "doc": id.0, "query": "Page" });
++    let mut requested = Vec::new();
++    let mut extract = |bytes: &Arc<Vec<u8>>, password, pages: &[usize]| {
++        requested.extend_from_slice(pages);
++        extract_parallel(bytes, password, pages)
++            .into_iter()
++            .map(|(page, result)| (page, if page == 1 { Err("temporary extraction failure".into()) } else { result }))
++            .collect()
++    };
++    let first = a.text_find_with(&Args(&args), &mut extract).unwrap();
++    assert_eq!(first["count"], 1);
++    assert_eq!(first["complete"], false);
++    assert_eq!(first["warning_count"], 1);
++    assert_eq!(first["warnings"][0]["page"], 2);
++    drop(extract);
++    assert_eq!(requested, vec![0, 1]);
++    requested.clear();
++    let mut extract = |bytes: &Arc<Vec<u8>>, password, pages: &[usize]| {
++        requested.extend_from_slice(pages);
++        extract_parallel(bytes, password, pages)
++    };
++    let second = a.text_find_with(&Args(&args), &mut extract).unwrap();
++    assert_eq!(second["count"], 2);
++    assert_eq!(second["complete"], true);
++    assert_eq!(second["warning_count"], 0);
++    assert_eq!(requested, vec![1], "only the previously failed page is retried");
++}
++
++#[test]
+ fn search_bounds_warning_volume_and_does_not_reach_distant_failures() {
+     let mut a = Automation::new();
+     let id = search_document(&mut a, 200);

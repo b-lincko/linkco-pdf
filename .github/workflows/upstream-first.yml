@@ -58,6 +58,9 @@ jobs:
       - name: Test page examples through save and reopen
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-automation --lib page_examples_survive_save_reopen
+      - name: Test search failures, retry, and continuation
+        working-directory: .cache/upstream-integration/f011075313f5
+        run: cargo test --locked -p pdfcraft-automation --lib search_
       - name: Test CLI example listing
         working-directory: .cache/upstream-integration/f011075313f5
         run: cargo test --locked -p pdfcraft-cli --test schema_examples

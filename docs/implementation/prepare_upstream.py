@@ -22,6 +22,7 @@ PATCHES = (
     ROOT / "integration/upstream-patches/0002-typed-meta-tool-errors.patch",
     ROOT / "integration/upstream-patches/0003-verified-schema-examples.patch",
     ROOT / "integration/upstream-patches/0004-page-schema-examples.patch",
+    ROOT / "integration/upstream-patches/0005-search-retry-regression.patch",
 )
 
 

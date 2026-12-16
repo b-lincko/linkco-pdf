@@ -60,7 +60,9 @@ and readable matches. Upstream's `crates/automation/src/tests.rs` contains focus
 failure handling, warning bounds, and continuation. This is a source-level comparison, not a
 claim that the full fork search implementation or its schema versioning has been reconciled, nor
 that these upstream tests were run by the staged workflow. Those tests must still be included in
-integration validation.
+integration validation. The fifth patch carries an additional fork-relevant regression test for
+retrying a failed extraction without re-extracting cached successful pages, and the staged workflow
+runs it alongside upstream's search tests. Results are pending CI.
 
 ## Integration order
 
