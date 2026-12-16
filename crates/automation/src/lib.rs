@@ -1686,18 +1686,51 @@ impl Automation {
         let doc = self.doc(a)?;
         let (id, n) = (doc.id, doc.info.pages.len());
         let query = a.str("query")?;
-        let limit = a.opt_int("limit")?.unwrap_or(500).max(1) as usize;
-        let texts = self.page_texts(id, &(0..n).collect::<Vec<_>>())?;
+        let limit = usize::try_from(a.opt_int("limit")?.unwrap_or(500).max(1)).unwrap_or(usize::MAX);
+        let start = match a.opt_int("start_page")? {
+            None => 0,
+            Some(p) if p >= 1 && usize::try_from(p).is_ok_and(|p| p <= n) => (p - 1) as usize,
+            Some(p) => return Err(ToolError::InvalidArgs(format!("start_page {p} is out of range: the document has {n} pages"))),
+        };
+        let skip = usize::try_from(a.opt_int("skip")?.unwrap_or(0).max(0)).unwrap_or(usize::MAX);
+        let stop_at_limit = a.opt_bool("stop_at_limit")?.unwrap_or(false);
         let mut matches = Vec::new();
-        'pages: for (p, text) in texts.iter().enumerate() {
-            for r in text.find(query) {
-                if matches.len() == limit {
-                    break 'pages;
+        let mut next = None;
+        let mut stopped = false;
+        let (mut first, mut batch) = (start, 1usize);
+        'pages: while first < n {
+            let end = first.saturating_add(batch).min(n);
+            let texts = self.page_texts(id, &(first..end).collect::<Vec<_>>())?;
+            for (page, text) in (first..end).zip(texts.iter()) {
+                let skip_here = if page == start { skip } else { 0 };
+                let needed = limit.saturating_sub(matches.len()).saturating_add(usize::from(!stop_at_limit));
+                for (index, range) in text.find_opts_window(query, false, false, skip_here, needed).into_iter().enumerate() {
+                    let position = skip_here.saturating_add(index);
+                    if matches.len() == limit {
+                        next = Some(json!({ "start_page": page + 1, "skip": position }));
+                        break 'pages;
+                    }
+                    matches.push(json!({ "page": page + 1, "text": text.text_of(range.clone()), "rects": text.line_rects(range) }));
+                    if stop_at_limit && matches.len() == limit {
+                        next = Some(json!({ "start_page": page + 1, "skip": position.saturating_add(1) }));
+                        stopped = true;
+                        break 'pages;
+                    }
                 }
-                matches.push(json!({ "page": p + 1, "text": text.text_of(r.clone()), "rects": text.line_rects(r) }));
+            }
+            first = end;
+            if !stop_at_limit {
+                batch = batch.saturating_mul(2).min(32);
             }
         }
-        Ok(json!({ "query": query, "count": matches.len(), "matches": matches }))
+        let mut result = json!({ "query": query, "count": matches.len(), "complete": next.is_none(), "matches": matches });
+        if let Some(next) = next {
+            result["next"] = next;
+        }
+        if stop_at_limit {
+            result["stopped_at_limit"] = json!(stopped);
+        }
+        Ok(result)
     }
 
     fn command_list(&self, a: &Args) -> Result<Value> {

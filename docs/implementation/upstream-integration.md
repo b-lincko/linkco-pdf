@@ -59,6 +59,13 @@ dependency changes must therefore be reviewed along with each port.
   references so eviction cannot lose results. Upstream cache tests and an integration-level
   cache-bypass test are included. The budget covers retained cache estimates, not transient
   extraction allocations or text still held by an active call.
+- **Paginated text search — partial port, awaiting Rust CI.** `text_find` processes pages in
+  bounded batches and returns `complete` and a `next` cursor when matches exceed the requested
+  limit. `start_page`, `skip`, and `stop_at_limit` support resumption, and the renderer no longer
+  retains skipped or excess match ranges. The stop-early mode reads one page at a time. Existing
+  extraction errors still fail the whole request; unlike upstream this does not yet add per-page
+  warnings, matched-text/response byte limits, or bound the flattened text of an individual page.
+  Cursor validity assumes the document and query are unchanged between calls.
 - **Separate conversion no-clobber publication — implemented, awaiting Rust tests.** Adapted the
   no-replace behavior from upstream commit [149ede00](https://github.com/storytold/pdfcraft/commit/149ede00).
   Converted bytes are staged and flushed, then linked atomically to the first free output name;

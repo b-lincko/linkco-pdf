@@ -154,6 +154,36 @@ fn file_writing_tools_are_not_read_only() {
 }
 
 #[test]
+fn text_find_continuations_cover_pages_and_same_page_matches() {
+    let dir = workdir("find-pagination");
+    std::fs::write(dir.join("a.pdf"), fixture(12)).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let all = ok(&mut a, "text_find", json!({ "doc": doc, "query": "1" }));
+    let mut collected = Vec::new();
+    let mut next = json!({ "start_page": 1, "skip": 0 });
+    loop {
+        let result = ok(&mut a, "text_find", json!({ "doc": doc, "query": "1", "limit": 1,
+            "start_page": next["start_page"], "skip": next["skip"] }));
+        collected.extend(result["matches"].as_array().unwrap().iter().cloned());
+        if result["complete"] == true {
+            break;
+        }
+        next = result["next"].clone();
+        assert!(collected.len() <= all["count"].as_u64().unwrap() as usize);
+    }
+    assert_eq!(collected, *all["matches"].as_array().unwrap());
+    let stopped = ok(&mut a, "text_find", json!({ "doc": doc, "query": "12", "limit": 1, "stop_at_limit": true }));
+    assert_eq!(stopped["stopped_at_limit"], true);
+    assert_eq!(stopped["complete"], false);
+    let empty = ok(&mut a, "text_find", json!({ "doc": doc, "query": "12", "limit": 1,
+        "start_page": stopped["next"]["start_page"], "skip": stopped["next"]["skip"] }));
+    assert_eq!(empty["count"], 0);
+    assert_eq!(empty["complete"], true);
+    assert!(a.call("text_find", &json!({ "doc": doc, "query": "1", "start_page": 13 })).is_err());
+}
+
+#[test]
 fn open_inspect_render_and_find() {
     let dir = workdir("inspect");
     let mut a = auto(&dir);
