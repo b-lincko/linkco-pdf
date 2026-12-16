@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Prepare an isolated upstream-first integration tree without touching the fork.
+
+The result is a disposable working copy, not a completed merge. The upstream revision is pinned
+so that future ports and conflict resolutions can be reproduced against the same source.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+UPSTREAM = "f011075313f596862085764cbcdf9438df7f3ae2"
+
+
+def unpack(archive: Path, target: Path) -> None:
+    """Extract regular files/directories only, refusing paths that can escape the target."""
+    with tarfile.open(archive, "r:") as tar:
+        for member in tar:
+            name = member.name
+            path = PurePosixPath(name)
+            if not name or "\\" in name or ":" in name or path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"unsafe archive path: {name!r}")
+            destination = target.joinpath(*path.parts)
+            if member.isdir():
+                destination.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                data = tar.extractfile(member)
+                if data is None:
+                    raise ValueError(f"cannot read archive member: {name!r}")
+                with data, destination.open("xb") as output:
+                    shutil.copyfileobj(data, output)
+                destination.chmod(0o755 if member.mode & 0o111 else 0o644)
+            else:
+                raise ValueError(f"unsupported archive member: {name!r}")
+
+
+def prepare(root: Path, target: Path, revision: str = UPSTREAM) -> None:
+    """Create a new tree; never replace an existing path or alter the current checkout."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # mkdir is exclusive, including for symlinks; failure cannot remove an existing tree.
+    target.mkdir()
+    try:
+        with tempfile.TemporaryDirectory(prefix="pdfcraft-upstream-") as tmp:
+            archive = Path(tmp) / "source.tar"
+            result = subprocess.run(
+                ["git", "archive", "--format=tar", "--output", str(archive), revision],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode:
+                raise RuntimeError(f"git archive failed for {revision}: {result.stderr.strip()}")
+            unpack(archive, target)
+        (target / ".integration-source").write_text(f"{revision}\n", encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(target)
+        raise
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dest", type=Path, default=ROOT / ".cache" / "upstream-integration" / UPSTREAM[:12])
+    args = parser.parse_args()
+    target = args.dest.absolute()
+    try:
+        prepare(ROOT, target)
+    except (OSError, RuntimeError, ValueError, tarfile.TarError) as error:
+        print(f"Cannot prepare upstream tree: {error}", file=sys.stderr)
+        return 1
+    print(f"Prepared {UPSTREAM} at {target}; no fork changes have been merged.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -20,11 +20,21 @@ conflicts would lose changes, and upstream's newer Rust/craft-libs dependencies 
 crates need to be reconciled along with behavior. Some conflicts concern binary assets and require
 explicit decisions; do not overwrite them silently.
 
+## Reproducible staging tree
+
+`python3 docs/implementation/prepare_upstream.py` exports the pinned upstream commit to
+`.cache/upstream-integration/f011075313f5` without changing the fork checkout. It refuses to
+replace an existing directory, rejects archive links and unsafe paths, and removes its newly created
+output if extraction fails. The directory is disposable, ignored by Git and excluded from Arena
+snapshots; regenerate it as needed. The pinned commit must be available locally; if it is missing,
+fetch it from `https://github.com/storytold/pdfcraft.git` before running the script. This staging
+copy contains upstream code only: no fork functionality has been ported into it yet.
+
 ## Integration order
 
-1. Establish a reproducible upstream-based integration tree at the snapshot above, keeping the
-   current fork commit available for comparison. Do not claim the merged product is complete while
-   conflicts or feature ports remain.
+1. The reproducible, isolated upstream baseline above is prepared; keep the current fork commit
+   available for comparison. It is not yet an integrated or tested product. Do not claim the merge
+   is complete while conflicts or feature ports remain.
 2. Reconcile workspace dependencies, lockfile, licensing/attribution and CI first. Preserve the
    fork's security and compatibility fixes or establish that upstream already includes equivalents.
 3. Port the fork's app, engine, renderer, automation and UI changes into upstream's reorganized
