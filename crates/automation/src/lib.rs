@@ -31,6 +31,7 @@ mod printing;
 mod redact;
 pub mod schema;
 mod signing;
+mod text_cache;
 mod tools;
 
 use std::collections::HashMap;
@@ -157,17 +158,14 @@ const MAX_DPI: f64 = 600.0;
 const BOOKMARK_PAGE: usize = 100;
 const MAX_BOOKMARK_PAGE: usize = 1000;
 
-/// Page texts of one document version: (the working bytes, one slot per page).
-type TextCache = (Arc<Vec<u8>>, Vec<Option<Arc<PageText>>>);
-
 /// A headless PdfCraft session driven by tool calls.
 pub struct Automation {
     session: Session,
     root: Option<PathBuf>,
     /// Synchronous renderers, rebuilt when a document's working bytes change.
     renderers: HashMap<DocId, (Arc<Vec<u8>>, PageRenderer)>,
-    /// Extracted page text per document version (the working bytes it was taken from).
-    texts: HashMap<DocId, TextCache>,
+    /// Bounded, session-wide extracted page text, keyed by document and version.
+    texts: text_cache::TextCache,
     /// What this session may do, decided where it was started (`crate::Policy`, REC-B09).
     policy: Policy,
     /// How much it may read, write and do at once (`crate::Budget`, REC-B07). Shared with the
@@ -187,7 +185,7 @@ impl Automation {
             session: Session::new(),
             root: None,
             renderers: HashMap::new(),
-            texts: HashMap::new(),
+            texts: text_cache::TextCache::default(),
             policy: Policy::default(),
             resources: Arc::new(Budget::default()),
         }
@@ -1637,22 +1635,34 @@ impl Automation {
     /// The text of `pages` (0-based), from the cache or extracted in parallel.
     fn page_texts(&mut self, id: DocId, pages: &[usize]) -> Result<Vec<Arc<PageText>>> {
         let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
-        let (bytes, n) = (doc.bytes.clone(), doc.info.pages.len());
+        let bytes = doc.bytes.clone();
+        let page_count = doc.info.pages.len();
         let password: Option<Arc<str>> = doc.password.as_deref().map(Arc::from);
-        let entry = self.texts.entry(id).or_insert_with(|| (bytes.clone(), Vec::new()));
-        if !Arc::ptr_eq(&entry.0, &bytes) || entry.1.len() != n {
-            *entry = (bytes.clone(), vec![None; n]);
+        if let Some(page) = pages.iter().find(|p| **p >= page_count) {
+            return Err(failed(format!("page {} has no text", page + 1)));
         }
-        let mut missing: Vec<usize> = pages.iter().copied().filter(|p| entry.1.get(*p).is_some_and(Option::is_none)).collect();
-        missing.sort_unstable();
-        missing.dedup();
-        for (p, text) in extract_parallel(&bytes, password, &missing, self.resources.limits().workers) {
-            let text = Arc::new(text.map_err(|e| failed(format!("page {}: {e}", p + 1)))?);
-            if let Some(slot) = entry.1.get_mut(p) {
-                *slot = Some(text);
+        self.texts.prepare(id, &bytes);
+        // Keep this call's pages independently of the shared cache. Inserting a later page can
+        // evict an earlier one, and an oversized page is deliberately not retained at all.
+        let mut active: HashMap<usize, Arc<PageText>> = HashMap::new();
+        let mut missing = Vec::new();
+        for &page in pages {
+            if let Some(text) = self.texts.get(id, page) {
+                active.insert(page, text);
+            } else {
+                missing.push(page);
             }
         }
-        pages.iter().map(|p| entry.1.get(*p).cloned().flatten().ok_or_else(|| failed(format!("page {} has no text", p + 1)))).collect()
+        missing.sort_unstable();
+        missing.dedup();
+        if !missing.is_empty() {
+            for (page, text) in extract_parallel(&bytes, password, &missing, self.resources.limits().workers) {
+                let text = Arc::new(text.map_err(|e| failed(format!("page {}: {e}", page + 1)))?);
+                self.texts.insert(id, page, &bytes, text.clone());
+                active.insert(page, text);
+            }
+        }
+        pages.iter().map(|p| active.get(p).cloned().ok_or_else(|| failed(format!("page {} has no text", p + 1)))).collect()
     }
 
     fn text_extract(&mut self, a: &Args) -> Result<Value> {
@@ -2190,6 +2200,20 @@ fn write_atomic_using(
 mod tests {
     use super::*;
     use pdfcraft_platform::staging::STAGING_ATTEMPTS;
+
+    #[test]
+    fn text_results_survive_cache_bypass_and_keep_request_order() {
+        let mut automation = Automation::new();
+        automation.texts = text_cache::TextCache::new(0);
+        let request = json!({ "from": "blank", "pages": 2 });
+        let doc = automation.doc_create(&Args(&request)).unwrap()["doc"].as_u64().unwrap();
+        let texts = automation.page_texts(DocId(doc), &[1, 0, 1]).unwrap();
+        assert_eq!(texts.len(), 3);
+        assert!(texts.iter().all(|text| text.is_empty()));
+        assert!(Arc::ptr_eq(&texts[0], &texts[2]));
+        assert_eq!(automation.texts.len(), 0, "oversized results are returned, not retained");
+        assert!(automation.page_texts(DocId(doc), &[2]).is_err());
+    }
 
     #[test]
     fn dot_dot_resolves_by_name_and_never_climbs_above_the_start() {

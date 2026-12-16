@@ -31,22 +31,31 @@ dependency changes must therefore be reviewed along with each port.
   before constructing the filter vector. A regression test covers a single JPEG filter and two
   oversized arrays. This does not port upstream's indirect-filter/parameter normalization, nor
   does it claim to protect mask streams or other decoding paths. Test and audit those separately.
-- **Layer visibility automation — implemented, awaiting Rust tests.** Adapted upstream's
+- **Layer visibility automation — implemented.** Linux and Windows tests and wasm32 passed in
+  [CI run 49562867500](https://github.com/b-lincko/linkco-pdf/actions/runs/49562867500). Adapted upstream's
   `layer_set` tool and rendering fixture from the pinned revision. It selects by name (including
   duplicates) or 1-based index, changes the session view without modifying the PDF, and rebuilds
   the automation renderer with the current layer overrides. Schema version is 1.5. The tool is
   non-destructive but not read-only because it changes session state. An end-to-end test covers
   render changes, invalid inputs and document cleanliness. CI run 49555846572 found that the
   existing command-registry test did not account for the Layers panel's unregistered eye toggle;
-  the test exemption is updated, pending a rerun. Text extraction currently uses the working file
+  the test exemption was corrected and passed on the rerun. Text extraction currently uses the working file
   rather than layer-aware display data; this port does not change that behavior.
-- **Filter parameter allocation — implemented, awaiting Rust tests.** `Stream::filters` now
+- **Filter parameter allocation — implemented.** Linux and Windows tests and wasm32 passed in
+  [CI run 49562867500](https://github.com/b-lincko/linkco-pdf/actions/runs/49562867500). `Stream::filters` now
   looks up only the `/DecodeParms` entry corresponding to each filter, instead of allocating a
   vector proportional to the entire parameters array. This follows the bounded-parameter goal
   behind upstream's image extraction hardening, while retaining this branch's existing direct-object
   behavior. Tests cover extra parameters, a skipped `/Crypt` entry, a single dictionary and no
   filters. The filter names array is still collected and indirect parameters remain unsupported;
   this is not a full port of upstream's stream normalization.
+- **Bounded automation text cache — implemented, awaiting Rust tests.** Adapted upstream's
+  session-wide least-recently-used cache: retained page text is limited by an estimated 64 MiB
+  and 4,096 pages; oversized entries bypass the cache, and a weak document-version reference
+  prevents the cache from retaining obsolete PDF bytes. Active requests keep their own page
+  references so eviction cannot lose results. Upstream cache tests and an integration-level
+  cache-bypass test are included. The budget covers retained cache estimates, not transient
+  extraction allocations or text still held by an active call.
 
 ## Remaining work
 
@@ -72,8 +81,8 @@ Their checksums and non-yanked status were checked against the crates.io index, 
 package dependency names match upstream. The lockfile was edited without local Cargo because no Rust
 installation is available. [CI run 49561507728](https://github.com/b-lincko/linkco-pdf/actions/runs/49561507728)
 validated the locked resolution and passed dependency audit and wasm32, but Clippy found a deprecated
-`crypto-bigint` method in Brainpool verification. Its replacement is now used; Clippy and the full
-signing and platform tests must pass on the follow-up before the update is considered verified.
+`crypto-bigint` method in Brainpool verification. Its replacement passed Linux and Windows Clippy
+and tests, wasm32 and the dependency audit in [CI run 49562867500](https://github.com/b-lincko/linkco-pdf/actions/runs/49562867500).
 
 ## Automation tool-name inventory
 
