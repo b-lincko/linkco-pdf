@@ -90,8 +90,13 @@ It skips custom-format-script fields and refuses XFA forms rather than overwriti
 with an incorrect value. The eleventh patch adds targeted custom-script and XFA tests (including
 preview, direct edit, nested batch, and tool entry points); the staged suite passed in
 [CI run 50007422186](https://github.com/b-lincko/linkco-pdf/actions/runs/50007422186). This is still
-a staged port: upstream's newer rendering and script behavior need further reconciliation, and push
-button behavior is not ported.
+a staged port: upstream's newer rendering and script behavior need further reconciliation.
+
+The twelfth patch stages the fork's forms-layer push-button action handler and tests, refusing
+ambiguous field names and chained actions rather than performing only part of a chain. URLs and
+submissions are reported, never sent. These Rust tests are pending. This core is not yet wired to
+upstream's session, undo, CLI or MCP, and its interaction with upstream's newer script handling
+must be reconciled before it is used there.
 
 ## Integration order
 

@@ -43,6 +43,9 @@ jobs:
             printf '::error title=Upstream port formatting::%s\n' "$diff_text"
             exit 1
           fi
+      - name: Test push-button action core
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-forms --lib fork_button_
       - name: Test form appearance regeneration core
         working-directory: .cache/upstream-integration/9744bd9cede1
         run: cargo test --locked -p pdfcraft-forms --lib fork_regeneration_
