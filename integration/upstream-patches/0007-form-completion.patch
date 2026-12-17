@@ -1,0 +1,106 @@
+--- a/crates/automation/src/forms.rs
++++ b/crates/automation/src/forms.rs
+@@ -291,6 +291,43 @@
+             None => Edit::SetFieldImage { name, image },
+         };
+         self.apply(a, edit)
++    }
++
++    /// Report required unanswered fields, using the live form's tab ranks (fork REC-F01).
++    pub(crate) fn form_completion(&self, a: &Args) -> Result<Value> {
++        let fields = &self.doc(a)?.form;
++        let mut missing: Vec<_> = fields
++            .iter()
++            .filter(|f| f.has(field_flags::REQUIRED))
++            .filter(|f| !matches!(f.kind, FormFieldKind::PushButton | FormFieldKind::Signature))
++            .filter(|f| match f.kind {
++                FormFieldKind::CheckBox | FormFieldKind::Radio => f.value.is_empty(),
++                _ => !f.value.iter().any(|value| !value.trim().is_empty()),
++            })
++            .map(|f| {
++                (
++                    f.widgets.iter().map(|w| w.tab).min().unwrap_or(usize::MAX),
++                    f.name.as_str(),
++                    f.widgets.iter().filter_map(|w| w.page).min(),
++                    f.tooltip.as_deref(),
++                )
++            })
++            .collect();
++        missing.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
++        let next = missing.first().map(|item| item.1);
++        let missing: Vec<Value> = missing
++            .iter()
++            .enumerate()
++            .map(|(i, (tab, name, page, tooltip))| json!({ "step": i + 1, "name": name, "page": page.map(|p| p + 1), "tab": tab, "tooltip": tooltip }))
++            .collect();
++        Ok(json!({
++            "complete": missing.is_empty(),
++            "next": next,
++            "remaining": missing.len(),
++            "fields": fields.len(),
++            "required": fields.iter().filter(|f| f.has(field_flags::REQUIRED)).count(),
++            "missing": missing,
++        }))
+     }
+ 
+     pub(crate) fn form_fields(&self, a: &Args) -> Result<Value> {
+--- a/crates/automation/src/dispatch.rs
++++ b/crates/automation/src/dispatch.rs
+@@ -748,6 +748,7 @@
+                 out
+             }
+             "form_fields" => self.form_fields(&a)?,
++            "form_completion" => self.form_completion(&a)?,
+             "form_fill" => self.form_fill(&a)?,
+             "form_focus" => self.form_focus(&a)?,
+             "form_set_image" => self.form_set_image(&a)?,
+--- a/crates/automation/src/tools.rs
++++ b/crates/automation/src/tools.rs
+@@ -568,6 +568,10 @@
+             }),
+             &["doc", "from", "to"],
+         )),
++        t("form_completion", "Check a form is filled in", "Which required fields are still empty, in tab order. Text and choices must contain a non-blank value; check boxes and radio buttons must be on. Required push buttons and signatures are counted but not reported missing. Returns complete, next, remaining, fields, required, and missing with step, name, page (1-based), tab (0-based), and tooltip. Reads live form state without changing the document.")
++            .ro()
++            .cmd("form.fields")
++            .with(schema(json!({ "doc": doc() }), &["doc"])),
+         t("form_fields", "List form fields", "Every interactive form field: name, type (text, checkbox, radio, combo, list, button, signature), value, options, page, rect (top-left-origin points) and rotation (0, 90, 180 or 270 degrees counterclockwise), read-only and required flags. A calculated field includes calculate: {op, fields} or {notation} as form_set_props takes them, or {script} for a custom Calculate script (set with form_set_script). Push buttons include caption (first widget's normal label) and captions [{widget, caption}] for all widgets (1-based). Radio groups include on_widgets, the 1-based numbers of the buttons that are on (buttons sharing an option tell apart only there). A check box whose widgets have different on states also lists them as options, and which one is checked (null when none). Combo and list boxes include selected: the 1-based positions in options of the selected ones, which tells apart options that share an export value.")
+             .ro()
+             .with(schema(json!({ "doc": doc() }), &["doc"])),
+--- a/crates/automation/src/tests.rs
++++ b/crates/automation/src/tests.rs
+@@ -35,6 +35,34 @@
+ 
+ fn search_document(a: &mut Automation, pages: usize) -> DocId {
+     a.session.open("synthetic.pdf", None, Arc::new(numbered_pages(pages)), None).unwrap()
++}
++
++#[test]
++fn form_completion_reports_live_required_fields_and_survives_save() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut a = Automation::new().with_root(dir.path()).unwrap();
++    let doc = json(&mut a, "doc_create", json!({ "from": "blank", "pages": 1 }))["doc"].as_u64().unwrap();
++    let blank = json(&mut a, "form_completion", json!({ "doc": doc }));
++    assert_eq!(blank["complete"], true);
++    assert_eq!(blank["fields"], 0);
++    for (name, kind, top) in [("Name", "text", 20), ("Agreed", "checkbox", 60), ("Submit", "button", 100)] {
++        json(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": kind, "name": name, "rect": [20, top, 180, top + 20] }));
++        json(&mut a, "form_set_props", json!({ "doc": doc, "field": name, "required": true, "tooltip": name }));
++    }
++    let missing = json(&mut a, "form_completion", json!({ "doc": doc }));
++    assert_eq!((missing["fields"].clone(), missing["required"].clone(), missing["remaining"].clone()), (json!(3), json!(3), json!(2)));
++    assert_eq!(missing["next"], "Name");
++    assert_eq!(missing["missing"][0]["page"], 1);
++    assert_eq!(missing["missing"][0]["tooltip"], "Name");
++    json(&mut a, "form_fill", json!({ "doc": doc, "values": { "Name": "Ada", "Agreed": true } }));
++    assert_eq!(json(&mut a, "form_completion", json!({ "doc": doc }))["complete"], true);
++    json(&mut a, "edit_undo", json!({ "doc": doc }));
++    assert_eq!(json(&mut a, "form_completion", json!({ "doc": doc }))["remaining"], 2);
++    json(&mut a, "doc_save", json!({ "doc": doc, "path": "form.pdf" }));
++    let reopened = json(&mut a, "doc_open", json!({ "path": "form.pdf" }))["doc"].as_u64().unwrap();
++    let saved = json(&mut a, "form_completion", json!({ "doc": reopened }));
++    assert_eq!(saved["remaining"], 2);
++    assert_eq!(saved["next"], "Name");
+ }
+ 
+ #[test]

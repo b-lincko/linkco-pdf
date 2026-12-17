@@ -1,0 +1,90 @@
+name: Upstream-first port checks
+
+on:
+  pull_request:
+    paths:
+      - 'integration/upstream-patches/**'
+      - 'docs/implementation/prepare_upstream.py'
+      - '.github/workflows/upstream-first.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-first-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  staged-port:
+    name: Test staged upstream ports (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned upstream snapshot
+        run: git fetch --no-tags --depth=1 https://github.com/storytold/pdfcraft.git 9744bd9cede1912687605f296463d94954346440
+      - name: Prepare upstream with partial port series
+        run: python3 docs/implementation/prepare_upstream.py --apply-ports
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .cache/upstream-integration/9744bd9cede1 -> target
+      - name: Check formatting of ported modules
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: |
+          if ! rustfmt --check --edition 2024 crates/automation/src/error.rs crates/automation/src/mcp.rs crates/automation/src/tools.rs apps/pdfcraft-cli/src/run.rs apps/pdfcraft-cli/tests/schema_examples.rs > /tmp/port-fmt.log 2>&1; then
+            diff_text="$(head -c 8000 /tmp/port-fmt.log | sed -e 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
+            printf '::error title=Upstream port formatting::%s\n' "$diff_text"
+            exit 1
+          fi
+      - name: Test push-button action core
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-forms --lib fork_button_
+      - name: Test form appearance regeneration core
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-forms --lib fork_regeneration_
+      - name: Test stable tool error kinds
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib failure_kinds_are_stable
+      - name: Test MCP structured tool errors
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib automation_failures_have_machine_readable_kinds
+      - name: Test compact meta-tool error kinds
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib compact_meta_failures_are_typed
+      - name: Test worked examples through save and reopen
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib worked_examples_are_listed_and_survive_save_reopen
+      - name: Test page examples through save and reopen
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib page_examples_survive_save_reopen
+      - name: Test typed filesystem refusals
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib filesystem_denials_are_typed_without_misclassifying_missing_files
+      - name: Test filesystem root protections
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --test it automation_roots
+      - name: Test headless push-button actions end to end
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --test it form_buttons
+      - name: Test form appearance regeneration end to end
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --test it form_appearances
+      - name: Test form completion through edit, undo, and save
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib form_completion_reports_live_required_fields_and_survives_save
+      - name: Test fork form completion regression suite
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --test it form_completion
+      - name: Test search failures, retry, and continuation
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --lib search_
+      - name: Test CLI example listing
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-cli --test schema_examples

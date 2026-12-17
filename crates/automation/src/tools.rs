@@ -218,7 +218,7 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc"],
             )),
-        t("text_find", "Find text", "Find a phrase (case-insensitive, whitespace-normalised) and return each match with its page and line rectangles in points (origin top-left). Resume an incomplete search with the returned next cursor; use the same document and query. Match text over 64 KiB is truncated; responses contain at most 8 MiB of match text.")
+        t("text_find", "Find text", "Find a phrase (case-insensitive, whitespace-normalised) and return each match with its page and line rectangles in points (origin top-left). Resume an incomplete search with the returned next cursor; use the same document and query. Match text over 64 KiB is truncated; responses contain at most 8 MiB of match text. Page extraction failures are reported in warnings and make complete false.")
             .ro()
             .cmd("edit.find")
             .with(schema(json!({ "doc": doc(), "query": { "type": "string", "minLength": 1 }, "limit": { "type": "integer", "minimum": 1, "description": "Maximum matches (default 500)." },
@@ -364,7 +364,7 @@ pub fn tools() -> Vec<ToolDef> {
             .destructive()
             .cmd("form.clear")
             .with(schema(json!({ "doc": doc(), "fields": { "type": "array", "items": { "type": "string" } } }), &["doc"])),
-        t("form_regenerate_appearances", "Regenerate field appearances", "Redraw form fields from their values, font, size, colour, quadding and /MK colours and rotation, as filling a field does: for a form whose fields show nothing (a value set without an appearance) or show an old value, font or colour. Only fields whose appearance is missing or no longer matches are redrawn, so a second run changes nothing; push buttons (icons) and signature fields (marks) are reported as unsupported and left alone. Give fields to limit it to those names. Undoable.")
+        t("form_regenerate_appearances", "Regenerate field appearances", "Redraw form fields from their values, font, size, colour, quadding and /MK colours and rotation, as filling a field does: for a form whose fields show nothing (a value set without an appearance) or show an old value, font or colour. Only fields whose appearance is missing or no longer matches are redrawn, so a second run changes nothing; check boxes, radio buttons, push buttons and signatures are reported as unsupported and left alone, preserving their state dictionaries, icons and marks. Give fields to limit it to those names. Undoable.")
             .cmd("form.fields")
             .with(schema(json!({ "doc": doc(), "fields": { "type": "array", "items": { "type": "string" } } }), &["doc"])),
         t(

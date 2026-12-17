@@ -1,0 +1,362 @@
+--- /dev/null
++++ b/crates/forms/src/completion.rs
+@@ -0,0 +1,86 @@
++//! Form completion guide carried over from the fork (REC-F01).
++
++use crate::{Document, Field, FieldKind, fields, flags};
++
++/// One required field that is still empty, as a completion guide reports it.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Missing {
++    /// The field's fully qualified name.
++    pub name: String,
++    /// 0-based page of its first widget on a page, or `None` when it is not drawn anywhere. The
++    /// tools add one, as they do for every page they report.
++    pub page: Option<usize>,
++    /// Where it sits in the tab order: 0-based, in the order the form is filled in. A field whose
++    /// widgets are all off-page sorts after every field that is on one.
++    pub tab: usize,
++    /// The tooltip (`/TU`) to show the person, when the form author gave one.
++    pub tooltip: Option<String>,
++}
++
++/// What a form still needs before it can be called filled in.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Completion {
++    /// Every required field that is empty, in tab order — the order to work through them in.
++    pub missing: Vec<Missing>,
++    /// How many fields the form has in all.
++    pub fields: usize,
++    /// How many of them carry Acrobat's Required flag.
++    pub required: usize,
++}
++
++impl Completion {
++    /// Whether every required field holds a value.
++    pub fn is_complete(&self) -> bool {
++        self.missing.is_empty()
++    }
++
++    /// The first field still to fill in, for a guided prompt.
++    pub fn first(&self) -> Option<&Missing> {
++        self.missing.first()
++    }
++}
++
++/// Which required fields are still empty, in the order they should be filled in.
++///
++/// This is the check behind Acrobat's "you must fill in a required field" prompt, made runnable
++/// without a window so a caller can guide someone through a form — or refuse to hand on an
++/// incomplete one — and say exactly what is left. A field counts as answered when it holds any
++/// value at all: a text field with text, a check box that is on, a radio group with a state, a
++/// choice with a selection. A required *push button* or *signature* is not something a value can
++/// answer, so those are not reported as missing — they cannot be made complete by filling.
++///
++/// Nothing is changed: this only reads. A form with no fields is not an error — it is complete,
++/// because it asks for nothing.
++pub fn completion(doc: &Document) -> Completion {
++    completion_of(&fields(doc))
++}
++
++/// Compute completion from an already parsed, live field list.
++pub fn completion_of(all: &[Field]) -> Completion {
++    let mut missing = Vec::new();
++    for f in all.iter().filter(|f| f.has(flags::REQUIRED) && !answers(f)) {
++        if matches!(f.kind, FieldKind::PushButton | FieldKind::Signature) {
++            continue;
++        }
++        // A field's place in the guide is its first widget's tab rank; a field drawn nowhere has
++        // no place to point at, so it sorts last rather than pretending to be first.
++        let tab = f.widgets.iter().map(|w| w.tab).min().unwrap_or(usize::MAX);
++        let page = f.widgets.iter().filter_map(|w| w.page).min();
++        missing.push(Missing { name: f.name.clone(), page, tab, tooltip: f.tooltip.clone() });
++    }
++    missing.sort_by(|a, b| a.tab.cmp(&b.tab).then_with(|| a.name.cmp(&b.name)));
++    let required = all.iter().filter(|f| f.has(flags::REQUIRED)).count();
++    Completion { missing, fields: all.len(), required }
++}
++
++/// Whether a field holds an answer. A check box or radio answers with a state other than off, and
++/// a choice with at least one selected export value; everything else with any value at all.
++fn answers(f: &Field) -> bool {
++    match f.kind {
++        // `/Off` never reaches `value` (it is filtered out when reading), so "on" is "non-empty".
++        FieldKind::CheckBox | FieldKind::Radio => !f.value.is_empty(),
++        FieldKind::PushButton | FieldKind::Signature => false,
++        _ => f.value.iter().any(|v| !v.trim().is_empty()),
++    }
++}
++
+--- a/crates/forms/src/lib.rs
++++ b/crates/forms/src/lib.rs
+@@ -21,6 +21,7 @@
+ pub mod appearance;
+ mod author;
+ mod calc_order;
++mod completion;
+ pub mod detect;
+ mod scripting;
+ pub mod table;
+@@ -31,6 +32,7 @@
+     set_button_icon_target, set_props,
+ };
+ pub use calc_order::{CalculatedField, CalculationIssue, CalculationOrder, calculation_order, set_calculation_order};
++pub use completion::{Completion, Missing, completion, completion_of};
+ pub use scripting::{
+     DocumentTrigger, FieldChange, FieldEvent, NoScripts, PageEvent, PageScript, ScriptResult, Scripts, apply_script_changes, document_action_scripts,
+     document_scripts, document_scripts_named, page_scripts, set_document_script, set_field_script,
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -114,6 +114,8 @@
+     Family as FontFamily, Hairlines, HairlinesFixed, HeaderFooter, HeaderFooterMark, Ink as TextInk, InkRenamed, MarkKind, PrinterMarks, SpotRefusal,
+     SpotsConverted, Watermark, ink_rename_refusal, spot_selection_refusal,
+ };
++pub use pdfcraft_forms::{Completion as FormCompletion, completion as form_completion};
++
+ pub use pdfcraft_forms::{
+     BorderStyle, CalculatedField, CalculationIssue, CalculationOrder, CheckStyle, Field as FormField, FieldAction, FieldChange, FieldFont,
+     FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook, LookPatch as FieldLookPatch, NewField, TabOrder, Trigger as FieldTrigger,
+--- a/crates/engine/src/session/view.rs
++++ b/crates/engine/src/session/view.rs
+@@ -357,6 +357,12 @@
+         self.docs.retain(|d| d.id != id);
+     }
+ 
++    /// Read completeness from the live form, including unsaved edits, without creating an undo step.
++    pub fn form_completion(&self, id: DocId) -> Result<crate::FormCompletion, EditError> {
++        let doc = self.get(id).ok_or(EditError::NoDocument)?;
++        Ok(pdfcraft_forms::completion_of(&doc.form))
++    }
++
+     pub fn get(&self, id: DocId) -> Option<&Document> {
+         self.docs.iter().find(|d| d.id == id)
+     }
+--- a/crates/automation/src/forms.rs
++++ b/crates/automation/src/forms.rs
+@@ -293,39 +293,21 @@
+         self.apply(a, edit)
+     }
+ 
+-    /// Report required unanswered fields, using the live form's tab ranks (fork REC-F01).
++    /// Report required unanswered fields from the same guide the engine exposes (REC-F01).
+     pub(crate) fn form_completion(&self, a: &Args) -> Result<Value> {
+-        let fields = &self.doc(a)?.form;
+-        let mut missing: Vec<_> = fields
+-            .iter()
+-            .filter(|f| f.has(field_flags::REQUIRED))
+-            .filter(|f| !matches!(f.kind, FormFieldKind::PushButton | FormFieldKind::Signature))
+-            .filter(|f| match f.kind {
+-                FormFieldKind::CheckBox | FormFieldKind::Radio => f.value.is_empty(),
+-                _ => !f.value.iter().any(|value| !value.trim().is_empty()),
+-            })
+-            .map(|f| {
+-                (
+-                    f.widgets.iter().map(|w| w.tab).min().unwrap_or(usize::MAX),
+-                    f.name.as_str(),
+-                    f.widgets.iter().filter_map(|w| w.page).min(),
+-                    f.tooltip.as_deref(),
+-                )
+-            })
+-            .collect();
+-        missing.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+-        let next = missing.first().map(|item| item.1);
+-        let missing: Vec<Value> = missing
++        let result = self.session.form_completion(self.doc(a)?.id).map_err(failed)?;
++        let missing: Vec<Value> = result
++            .missing
+             .iter()
+             .enumerate()
+-            .map(|(i, (tab, name, page, tooltip))| json!({ "step": i + 1, "name": name, "page": page.map(|p| p + 1), "tab": tab, "tooltip": tooltip }))
++            .map(|(i, m)| json!({ "step": i + 1, "name": m.name, "page": m.page.map(|p| p + 1), "tab": m.tab, "tooltip": m.tooltip }))
+             .collect();
+         Ok(json!({
+-            "complete": missing.is_empty(),
+-            "next": next,
++            "complete": result.is_complete(),
++            "next": result.first().map(|m| &m.name),
+             "remaining": missing.len(),
+-            "fields": fields.len(),
+-            "required": fields.iter().filter(|f| f.has(field_flags::REQUIRED)).count(),
++            "fields": result.fields,
++            "required": result.required,
+             "missing": missing,
+         }))
+     }
+--- a/crates/automation/tests/it/main.rs
++++ b/crates/automation/tests/it/main.rs
+@@ -15,6 +15,7 @@
+ mod document_actions;
+ mod find_text;
+ mod form_bulk;
++mod form_completion;
+ mod hostile_args;
+ mod image_opacity;
+ mod link_javascript;
+--- /dev/null
++++ b/crates/automation/tests/it/form_completion.rs
+@@ -0,0 +1,165 @@
++//! Checking whether a form is filled in, through the same tools the CLI and MCP use (REC-F01):
++//! the app draws a required field with a red border, but nothing could say which ones were still
++//! empty — so a caller had no way to guide someone through a form or refuse an incomplete one.
++
++use pdfcraft_automation::{Automation, Content};
++use pdfcraft_engine::{Edit, FieldValue, NewField, Session};
++use serde_json::{Value, json};
++
++fn tool(a: &mut Automation, name: &str, args: Value) -> Value {
++    match a.call(name, &args).unwrap().remove(0) {
++        Content::Json(v) => v,
++        other => panic!("{name}: expected JSON: {other:?}"),
++    }
++}
++
++fn auto() -> Automation {
++    Automation::new().with_clock(|| 1_700_000_000)
++}
++
++fn workdir(test: &str) -> std::path::PathBuf {
++    let dir = std::env::temp_dir().join(format!("pdfcraft-form-done-{test}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&dir);
++    std::fs::create_dir_all(&dir).unwrap();
++    dir
++}
++
++/// A one-page form with a required text field, a required check box and an optional text field,
++/// written to `dir/form.pdf` and returned as a path.
++fn seeded(dir: &std::path::Path) -> String {
++    let mut s = Session::new();
++    let bytes = s.create_blank(300.0, 400.0, 1).unwrap();
++    let id = s.open("form.pdf", None, bytes, None).unwrap();
++    let text = NewField::Text { multiline: false };
++    for (i, name) in ["given", "surname", "notes"].iter().enumerate() {
++        let rect = [30.0, 320.0 - 30.0 * i as f64, 210.0, 344.0 - 30.0 * i as f64];
++        s.apply(id, Edit::AddField { page: 0, rect, kind: text.clone(), name: Some((*name).into()) }).unwrap();
++    }
++    s.apply(id, Edit::AddField { page: 0, rect: [30.0, 230.0, 44.0, 244.0], kind: NewField::CheckBox, name: Some("agree".into()) }).unwrap();
++    // Required: two text fields and the check box; `notes` stays optional.
++    s.apply(
++        id,
++        Edit::SetFieldProps {
++            name: "surname".into(),
++            props: Box::new(pdfcraft_engine::FieldProps { required: Some(true), tooltip: Some("Your family name".into()), ..Default::default() }),
++        },
++    )
++    .unwrap();
++    s.apply(
++        id,
++        Edit::SetFieldProps { name: "given".into(), props: Box::new(pdfcraft_engine::FieldProps { required: Some(true), ..Default::default() }) },
++    )
++    .unwrap();
++    s.apply(
++        id,
++        Edit::SetFieldProps { name: "agree".into(), props: Box::new(pdfcraft_engine::FieldProps { required: Some(true), ..Default::default() }) },
++    )
++    .unwrap();
++    s.apply(id, Edit::SetFieldValue { name: "given".into(), value: FieldValue::Text("Ada".into()) }).unwrap();
++    let path = dir.join("form.pdf");
++    std::fs::write(&path, &*s.save_bytes(id).unwrap()).unwrap();
++    path.to_string_lossy().into_owned()
++}
++
++#[test]
++fn an_empty_form_names_what_is_left_in_the_order_to_fill_it() {
++    let dir = workdir("guide");
++    let path = seeded(&dir);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    let out = tool(&mut a, "form_completion", json!({ "doc": doc }));
++
++    assert_eq!(out["complete"], json!(false), "{out}");
++    assert_eq!(out["remaining"], json!(2), "{out}");
++    assert_eq!(out["required"], json!(3), "{out}");
++    assert_eq!(out["fields"], json!(4), "every field counts, required or not: {out}");
++    // `given` is answered, `notes` is not required, so what is left is `surname` then `agree`.
++    let missing = out["missing"].as_array().unwrap();
++    assert_eq!(missing.iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["surname", "agree"], "{out}");
++    assert_eq!(out["next"], "surname", "the guide points at the first one: {out}");
++    assert_eq!(missing[0]["step"], json!(1), "{out}");
++    assert_eq!(missing[0]["page"], json!(1), "1-based: {out}");
++    assert_eq!(missing[0]["tooltip"], "Your family name", "{out}");
++    assert_eq!(missing[1]["step"], json!(2), "{out}");
++}
++
++/// Filling in what is asked for makes the form complete, and the answer says so.
++#[test]
++fn a_completed_form_says_it_is_complete() {
++    let dir = workdir("done");
++    let path = seeded(&dir);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    tool(&mut a, "form_fill", json!({ "doc": doc, "values": { "surname": "Lovelace", "agree": true } }));
++    let out = tool(&mut a, "form_completion", json!({ "doc": doc }));
++    assert_eq!(out["complete"], json!(true), "{out}");
++    assert_eq!(out["remaining"], json!(0), "{out}");
++    assert!(out["next"].is_null(), "nothing left to point at: {out}");
++    assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
++}
++
++/// Whitespace is not an answer, and checking changes nothing — no undo step, no dirty flag.
++#[test]
++fn checking_reads_the_live_state_and_changes_nothing() {
++    let dir = workdir("readonly");
++    let path = seeded(&dir);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    let before = tool(&mut a, "form_completion", json!({ "doc": doc }));
++    assert_eq!(before["remaining"], json!(2), "{before}");
++
++    // An unsaved entry counts straight away: the check reads the editor, not the file.
++    tool(&mut a, "form_fill", json!({ "doc": doc, "values": { "surname": "Lovelace" } }));
++    let after = tool(&mut a, "form_completion", json!({ "doc": doc }));
++    assert_eq!(after["remaining"], json!(1), "the unsaved entry counts: {after}");
++    assert_eq!(after["next"], "agree", "{after}");
++
++    // The check itself made no step: the only undo entry is the fill that came before it.
++    let listed = tool(&mut a, "doc_info", json!({ "doc": doc }));
++    // A single value is its own edit, so the label is the one that edit carries.
++    assert_eq!(listed["document"]["undo"], "Fill in surname", "the check made no step of its own: {listed}");
++}
++
++/// A document with no form asks for nothing, so it is complete rather than an error.
++#[test]
++fn a_document_without_a_form_is_complete() {
++    let dir = workdir("plain");
++    let s = Session::new();
++    let bytes = s.create_blank(300.0, 400.0, 1).unwrap();
++    let path = dir.join("plain.pdf");
++    std::fs::write(&path, &*bytes).unwrap();
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path.to_string_lossy() }))["doc"].as_u64().unwrap();
++    let out = tool(&mut a, "form_completion", json!({ "doc": doc }));
++    assert_eq!(out["complete"], json!(true), "{out}");
++    assert_eq!(out["fields"], json!(0), "{out}");
++}
++
++#[test]
++fn the_tool_is_in_the_catalogue_read_only_and_says_what_it_does() {
++    let def = pdfcraft_automation::tools().into_iter().find(|t| t.name == "form_completion").expect("in the catalogue");
++    assert!(def.read_only, "checking a form changes nothing");
++    assert!(!def.destructive, "and destroys nothing");
++    assert_eq!(def.command, Some("form.fields"), "it belongs to the Form fields command");
++    assert!(def.description.contains("tab order"), "{}", def.description);
++}
++
++#[test]
++fn completion_apis_agree_with_live_and_saved_forms() {
++    let dir = workdir("apis");
++    let path = seeded(&dir);
++    let bytes = std::sync::Arc::new(std::fs::read(&path).unwrap());
++    let cos = pdfcraft_cos::Document::open(bytes.clone()).unwrap();
++    let from_file = pdfcraft_engine::form_completion(&cos);
++    assert_eq!(from_file.missing.len(), 2);
++    let mut session = Session::new();
++    let id = session.open("form.pdf", None, bytes, None).unwrap();
++    assert_eq!(session.form_completion(id).unwrap(), from_file);
++    session.apply(id, Edit::SetFieldValue { name: "surname".into(), value: FieldValue::Text("Ada".into()) }).unwrap();
++    let before = session.get(id).unwrap().can_undo().map(str::to_owned);
++    let live = session.form_completion(id).unwrap();
++    assert_eq!(live.missing.len(), 1);
++    assert_eq!(live.first().map(|m| m.name.as_str()), Some("agree"));
++    assert_eq!(session.get(id).unwrap().can_undo().map(str::to_owned), before);
++    assert!(matches!(session.form_completion(pdfcraft_engine::DocId(u64::MAX)), Err(pdfcraft_engine::EditError::NoDocument)));
++}

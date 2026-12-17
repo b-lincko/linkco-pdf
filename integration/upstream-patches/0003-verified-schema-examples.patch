@@ -1,0 +1,85 @@
+--- a/crates/automation/src/tools.rs
++++ b/crates/automation/src/tools.rs
+@@ -1953,6 +1953,20 @@
+     MORE_COMMANDS.iter().find(|(command, ..)| *command == id).map(|(.., arg)| *arg)
+ }
+
++/// Add verified worked examples without changing the canonical argument schema.
++pub(crate) fn schema_with_example(tool: &ToolDef) -> Value {
++    let example = match tool.name {
++        "page_rotate" => Some(json!({ "doc": 1, "pages": [1], "degrees": 90 })),
++        "doc_set_info" => Some(json!({ "doc": 1, "key": "Title", "value": "Round trip" })),
++        _ => None,
++    };
++    let mut schema = tool.input_schema.clone();
++    if let Some(example) = example {
++        schema["examples"] = json!([example]);
++    }
++    schema
++}
++
+ /// Reject unknown and missing arguments (types are checked when each value is read).
+ pub(crate) fn check_args(def: &ToolDef, args: &Value) -> Result<(), ToolError> {
+     let obj = args.as_object().ok_or_else(|| ToolError::InvalidArgs("arguments must be a JSON object".into()))?;
+--- a/crates/automation/src/mcp.rs
++++ b/crates/automation/src/mcp.rs
+@@ -361,7 +361,7 @@
+             .ok_or_else(|| ("unsupported", format!("unknown tool {name:?}; call {TOOL_SEARCH} without name to list the tools")))?;
+         return Ok(json!({ "tool": {
+             "name": t.name, "title": t.title, "category": category_of(t.name), "description": t.description,
+-            "read_only": t.read_only, "destructive": t.destructive, "input_schema": t.input_schema,
++            "read_only": t.read_only, "destructive": t.destructive, "input_schema": crate::tools::schema_with_example(t),
+         } }));
+     }
+     let category = category.map(|c| c.trim_end_matches('_').to_lowercase()).filter(|c| !c.is_empty());
+@@ -572,7 +572,7 @@
+         "name": t.name,
+         "title": t.title,
+         "description": t.description,
+-        "inputSchema": t.input_schema,
++        "inputSchema": crate::tools::schema_with_example(t),
+         "annotations": { "title": t.title, "readOnlyHint": t.read_only, "destructiveHint": t.destructive, "idempotentHint": t.read_only || matches!(t.name, "doc_save" | "doc_optimize" | "doc_export_data" | "measure_export" | "doc_export_images" | "doc_export_office" | "doc_export_all_images" | "doc_export_text" | "image_save" | "bookmark_export"), "openWorldHint": false },
+     })
+ }
+@@ -651,6 +651,41 @@
+     }
+
+     #[test]
++    fn worked_examples_are_listed_and_survive_save_reopen() {
++        let dir = tempfile::tempdir().unwrap();
++        let automation = Automation::new().with_root(dir.path()).unwrap();
++        let mut server = McpServer::new(automation).with_compact(true);
++        let rpc = |server: &mut McpServer, method: &str, params: Value| {
++            server.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).unwrap()["result"].clone()
++        };
++        let created = rpc(&mut server, "tools/call", json!({ "name": "doc_create", "arguments": { "from": "blank", "pages": 2 } }));
++        assert_eq!(created["structuredContent"]["doc"], 1);
++        let listed = rpc(&mut server, "tools/list", json!({}));
++        for name in ["page_rotate", "doc_set_info"] {
++            let found = rpc(&mut server, "tools/call", json!({ "name": "tool_search", "arguments": { "name": name } }));
++            let schema = &found["structuredContent"]["tool"]["input_schema"];
++            let example = schema["examples"][0].clone();
++            assert!(example.is_object(), "{name}: {schema}");
++            // The compact list only includes core tools; inspect the normal list below as well.
++            let mut full = McpServer::new(Automation::new());
++            let full_list = rpc(&mut full, "tools/list", json!({}));
++            let definition = full_list["tools"].as_array().unwrap().iter().find(|tool| tool["name"] == name).unwrap();
++            assert_eq!(definition["inputSchema"]["examples"][0], example);
++            let result = rpc(&mut server, "tools/call", json!({ "name": name, "arguments": example }));
++            assert_ne!(result["isError"], true, "{name}: {result}");
++        }
++        assert!(listed["tools"].is_array());
++        let saved = rpc(&mut server, "tools/call", json!({ "name": "doc_save", "arguments": { "doc": 1, "path": "examples.pdf" } }));
++        assert_ne!(saved["isError"], true, "{saved}");
++        rpc(&mut server, "tools/call", json!({ "name": "doc_close", "arguments": { "doc": 1 } }));
++        let opened = rpc(&mut server, "tools/call", json!({ "name": "doc_open", "arguments": { "path": "examples.pdf" } }));
++        let doc = opened["structuredContent"]["doc"].as_u64().unwrap();
++        let info = rpc(&mut server, "tools/call", json!({ "name": "doc_info", "arguments": { "doc": doc } }));
++        assert_eq!(info["structuredContent"]["title"], "Round trip");
++        assert_eq!(info["structuredContent"]["pages"][0]["rotation"], 90);
++    }
++
++    #[test]
+     fn conventions_panic_is_a_tool_error() {
+         let r = super::guarded_tool(|| panic!("synthetic tool failure")).unwrap();
+         assert_eq!(r["isError"], true);

@@ -1749,6 +1749,35 @@ fn buttons_and_signatures_are_reported_as_unsupported_and_left_alone() {
     assert!(doc.get(go.widgets[0].obj).as_dict().unwrap().get(b"AP").is_none(), "the button keeps having no appearance");
 }
 
+/// A field's normal state dictionary must survive a regeneration and later toggles.
+#[test]
+fn regeneration_preserves_checkbox_and_radio_appearance_states() {
+    let mut doc = fixture();
+    let before = fields(&doc);
+    let mut snapshots = Vec::new();
+    for name in ["agree", "size", "bare"] {
+        for widget in &field(&before, name).widgets {
+            snapshots.push((widget.obj, doc.get(widget.obj)));
+        }
+    }
+    let plan = regenerate(&mut doc, None).unwrap();
+    for name in ["agree", "size", "bare"] {
+        assert!(plan.widgets.iter().any(|(n, state)| n == name && *state == Appearances::Unsupported), "{name}: {:?}", plan.widgets);
+    }
+    for (obj, original) in snapshots {
+        assert_eq!(*doc.get(obj), *original, "regeneration must not replace a button widget's state appearances");
+    }
+    let mut doc = reopen(&doc);
+    set_value(&mut doc, "agree", &FieldValue::Check(true)).unwrap();
+    set_value(&mut doc, "size", &FieldValue::Radio(Some("S".into()))).unwrap();
+    let doc = reopen(&doc);
+    let all = fields(&doc);
+    assert_eq!(field(&all, "agree").value, ["Yes"]);
+    assert_eq!(field(&all, "size").value, ["S"]);
+    assert!(field(&all, "agree").widgets[0].on_state.is_some());
+    assert!(field(&all, "size").widgets.iter().all(|w| w.on_state.is_some()));
+}
+
 /// Limiting the work by name, and refusing a name that is not a field.
 #[test]
 fn regenerate_can_be_limited_to_named_fields_and_refuses_unknown_ones() {
