@@ -70,6 +70,9 @@ jobs:
       - name: Test filesystem root protections
         working-directory: .cache/upstream-integration/9744bd9cede1
         run: cargo test --locked -p pdfcraft-automation --test it automation_roots
+      - name: Test headless push-button actions end to end
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --test it form_buttons
       - name: Test form appearance regeneration end to end
         working-directory: .cache/upstream-integration/9744bd9cede1
         run: cargo test --locked -p pdfcraft-automation --test it form_appearances

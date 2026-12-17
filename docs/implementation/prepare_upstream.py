@@ -30,6 +30,7 @@ PATCHES = (
     ROOT / "integration/upstream-patches/0010-form-regeneration-wiring.patch",
     ROOT / "integration/upstream-patches/0011-regeneration-safeguards-tests.patch",
     ROOT / "integration/upstream-patches/0012-push-button-core.patch",
+    ROOT / "integration/upstream-patches/0013-button-session-automation.patch",
 )
 
 

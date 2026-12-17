@@ -96,8 +96,11 @@ The twelfth patch stages the fork's forms-layer push-button action handler and t
 ambiguous field names and chained actions rather than performing only part of a chain. URLs and
 submissions are reported, never sent. The core tests and staged suite passed in
 [CI run 50009551439](https://github.com/b-lincko/linkco-pdf/actions/runs/50009551439). This core is
-not yet wired to upstream's session, undo, CLI or MCP, and its interaction with upstream's newer
-script handling must be reconciled before it is used there.
+The thirteenth patch adds staged session and automation wiring with fork regression tests, while
+refusing XFA, ambiguous widgets, and reset/hide when scripted or duplicate fields make upstream
+semantics uncertain. These are intentional partial-port limitations; action chains remain reported
+unsupported, and layer results do not yet carry upstream's `preserve_rb` flag. Rust CI is pending.
+This remains staged rather than in the app's normal build.
 
 ## Integration order
 
