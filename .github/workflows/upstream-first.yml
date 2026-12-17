@@ -67,6 +67,9 @@ jobs:
       - name: Test filesystem root protections
         working-directory: .cache/upstream-integration/9744bd9cede1
         run: cargo test --locked -p pdfcraft-automation --test it automation_roots
+      - name: Test form appearance regeneration end to end
+        working-directory: .cache/upstream-integration/9744bd9cede1
+        run: cargo test --locked -p pdfcraft-automation --test it form_appearances
       - name: Test form completion through edit, undo, and save
         working-directory: .cache/upstream-integration/9744bd9cede1
         run: cargo test --locked -p pdfcraft-automation --lib form_completion_reports_live_required_fields_and_survives_save

@@ -82,11 +82,13 @@ The eighth patch restores the fork's forms and session completion APIs, makes th
 use the shared implementation, and carries over the fork's regression suite with an added API parity
 test. The complete staged suite passed in [CI run 49803617616](https://github.com/b-lincko/linkco-pdf/actions/runs/49803617616).
 The ninth patch stages the fork's forms-layer appearance regeneration routine and regression tests,
-including the fix that leaves check-box and radio-button state dictionaries untouched. Its Rust
-checks are pending. It does not yet wire the feature to upstream's engine, undo system, CLI or MCP,
-so the user-facing `form_regenerate_appearances` tool remains unported; push button behavior also
-remains unported. Regeneration changes existing appearances and needs careful reconciliation with
-upstream's newer form rendering and script behavior before it can be considered integrated.
+including the fix that leaves check-box and radio-button state dictionaries untouched. Those tests
+and the staged suite passed in [CI run 49994527372](https://github.com/b-lincko/linkco-pdf/actions/runs/49994527372).
+The tenth patch stages engine, undo and automation wiring and carries the fork's tool tests; its
+Rust checks are pending. It skips custom-format-script fields and refuses XFA forms rather than
+overwriting their appearance with an incorrect value. This is still a staged port: upstream's
+newer rendering and script behavior need further reconciliation, and push button behavior is not
+ported.
 
 ## Integration order
 

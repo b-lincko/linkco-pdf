@@ -27,6 +27,7 @@ PATCHES = (
     ROOT / "integration/upstream-patches/0007-form-completion.patch",
     ROOT / "integration/upstream-patches/0008-form-completion-engine-api.patch",
     ROOT / "integration/upstream-patches/0009-form-regeneration-core.patch",
+    ROOT / "integration/upstream-patches/0010-form-regeneration-wiring.patch",
 )
 
 
