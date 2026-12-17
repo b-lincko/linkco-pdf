@@ -88,9 +88,10 @@ The tenth patch stages engine, undo and automation wiring and carries the fork's
 including undo, redo and save/reopen; the staged suite passed in [CI run 50003562889](https://github.com/b-lincko/linkco-pdf/actions/runs/50003562889).
 It skips custom-format-script fields and refuses XFA forms rather than overwriting their appearance
 with an incorrect value. The eleventh patch adds targeted custom-script and XFA tests (including
-preview, direct edit, nested batch, and tool entry points); their CI results are pending. This is
-still a staged port: upstream's newer rendering and script behavior need further reconciliation,
-and push button behavior is not ported.
+preview, direct edit, nested batch, and tool entry points); the staged suite passed in
+[CI run 50007422186](https://github.com/b-lincko/linkco-pdf/actions/runs/50007422186). This is still
+a staged port: upstream's newer rendering and script behavior need further reconciliation, and push
+button behavior is not ported.
 
 ## Integration order
 
