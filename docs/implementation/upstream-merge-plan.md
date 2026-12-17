@@ -6,6 +6,13 @@ integrated build**.
 
 ## Snapshot
 
+The conflict inventory below describes the earlier upstream snapshot. Upstream main advanced to
+`9744bd9cede1912687605f296463d94954346440` (146 commits, 91 changed files from the earlier
+snapshot, according to GitHub compare). All eight staged patches apply to this newer revision;
+the staging script and CI now target it. Applying cleanly is not proof of behavioral compatibility:
+new-revision Rust tests and a renewed merge/conflict audit are still required. The checkout remains
+fork-based.
+
 - Upstream: `f011075313f596862085764cbcdf9438df7f3ae2` (`storytold/pdfcraft` main, fetched snapshot).
 - Fork side: `d7d0fe1b192a838daa58a94782b8e46e48b7f789` (draft PR #14).
 - Common ancestor: `bbbe60015c571ebfc39708ee07777b89e267122a`.
@@ -23,7 +30,7 @@ explicit decisions; do not overwrite them silently.
 ## Reproducible staging tree
 
 `python3 docs/implementation/prepare_upstream.py` exports the pinned upstream commit to
-`.cache/upstream-integration/f011075313f5` without changing the fork checkout. It refuses to
+`.cache/upstream-integration/9744bd9cede1` without changing the fork checkout. It refuses to
 replace an existing directory, rejects archive links and unsafe paths, and removes its newly created
 output if extraction fails. The directory is disposable, ignored by Git and excluded from Arena
 snapshots; regenerate it as needed. The pinned commit must be available locally; if it is missing,
