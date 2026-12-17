@@ -81,10 +81,12 @@ save/reopen regression passed in [CI run 49796268845](https://github.com/b-linck
 The eighth patch restores the fork's forms and session completion APIs, makes the automation tool
 use the shared implementation, and carries over the fork's regression suite with an added API parity
 test. The complete staged suite passed in [CI run 49803617616](https://github.com/b-lincko/linkco-pdf/actions/runs/49803617616).
-Form appearance regeneration and push button behavior remain unported. The fork's regeneration
-previously replaced check-box and radio-button state dictionaries with a single appearance stream;
-the fork now leaves those widgets unchanged and reports them as unsupported. A future port must
-preserve their state dictionaries rather than reproducing that data-loss bug.
+The ninth patch stages the fork's forms-layer appearance regeneration routine and regression tests,
+including the fix that leaves check-box and radio-button state dictionaries untouched. Its Rust
+checks are pending. It does not yet wire the feature to upstream's engine, undo system, CLI or MCP,
+so the user-facing `form_regenerate_appearances` tool remains unported; push button behavior also
+remains unported. Regeneration changes existing appearances and needs careful reconciliation with
+upstream's newer form rendering and script behavior before it can be considered integrated.
 
 ## Integration order
 
