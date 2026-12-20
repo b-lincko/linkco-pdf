@@ -16,7 +16,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-UPSTREAM = "9744bd9cede1912687605f296463d94954346440"
+UPSTREAM = "040569a38491ff93ff07e872de38c54fc41402b6"
 PATCHES = (
     ROOT / "integration/upstream-patches/0001-structured-tool-errors.patch",
     ROOT / "integration/upstream-patches/0002-typed-meta-tool-errors.patch",

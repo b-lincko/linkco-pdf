@@ -140,9 +140,9 @@
 +
 --- a/crates/forms/src/tests.rs
 +++ b/crates/forms/src/tests.rs
-@@ -8811,3 +8811,128 @@
-     assert_ne!(sa, ca);
-     assert_eq!(doc.get(sa), doc.get(ca), "the source's appearance, not a redrawn one");
+@@ -8896,3 +8896,128 @@
+     let right = text_x(&doc);
+     assert!(right > left + 50.0, "right alignment moves the text to the right of the 100 pt widget: {left} -> {right}");
  }
 +
 +/// The gap this closes: a producer wrote `/V` without an appearance, so the value cannot be seen.

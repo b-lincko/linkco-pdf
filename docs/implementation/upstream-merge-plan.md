@@ -6,12 +6,10 @@ integrated build**.
 
 ## Snapshot
 
-The conflict inventory below describes the earlier upstream snapshot. Upstream main advanced to
-`9744bd9cede1912687605f296463d94954346440` (146 commits, 91 changed files from the earlier
-snapshot, according to GitHub compare). All eight staged patches apply to this newer revision;
-the staging script and CI now target it. Applying cleanly is not proof of behavioral compatibility:
-new-revision Rust tests and a renewed merge/conflict audit are still required. The checkout remains
-fork-based.
+The conflict inventory below describes an earlier upstream snapshot. The staging script and CI now
+target upstream commit `040569a38491ff93ff07e872de38c54fc41402b6`. All thirteen staged patches
+apply after refreshing the ninth patch’s test context. Applying cleanly is not proof of behavioral
+compatibility: Rust CI and a renewed merge/conflict audit are required. The checkout remains fork-based.
 
 - Upstream: `f011075313f596862085764cbcdf9438df7f3ae2` (`storytold/pdfcraft` main, fetched snapshot).
 - Fork side: `d7d0fe1b192a838daa58a94782b8e46e48b7f789` (draft PR #14).
@@ -30,7 +28,7 @@ explicit decisions; do not overwrite them silently.
 ## Reproducible staging tree
 
 `python3 docs/implementation/prepare_upstream.py` exports the pinned upstream commit to
-`.cache/upstream-integration/9744bd9cede1` without changing the fork checkout. It refuses to
+`.cache/upstream-integration/040569a38491` without changing the fork checkout. It refuses to
 replace an existing directory, rejects archive links and unsafe paths, and removes its newly created
 output if extraction fails. The directory is disposable, ignored by Git and excluded from Arena
 snapshots; regenerate it as needed. The pinned commit must be available locally; if it is missing,
@@ -95,11 +93,11 @@ a staged port: upstream's newer rendering and script behavior need further recon
 The twelfth patch stages the fork's forms-layer push-button action handler and tests, refusing
 ambiguous field names and chained actions rather than performing only part of a chain. URLs and
 submissions are reported, never sent. The core tests and staged suite passed in
-[CI run 50009551439](https://github.com/b-lincko/linkco-pdf/actions/runs/50009551439). This core is
-The thirteenth patch adds staged session and automation wiring with fork regression tests, while
+[CI run 50009551439](https://github.com/b-lincko/linkco-pdf/actions/runs/50009551439). The thirteenth patch adds staged session and automation wiring with fork regression tests, while
 refusing XFA, ambiguous widgets, and reset/hide when scripted or duplicate fields make upstream
 semantics uncertain. These are intentional partial-port limitations; action chains remain reported
-unsupported, and layer results do not yet carry upstream's `preserve_rb` flag. Rust CI is pending.
+unsupported, and layer results do not yet carry upstream's `preserve_rb` flag. The full staged
+suite passed on the previous baseline in [CI run 50012940578](https://github.com/b-lincko/linkco-pdf/actions/runs/50012940578); CI on the new baseline is pending.
 This remains staged rather than in the app's normal build.
 
 ## Integration order
