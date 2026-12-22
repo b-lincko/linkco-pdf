@@ -32,6 +32,7 @@ PATCHES = (
     ROOT / "integration/upstream-patches/0012-push-button-core.patch",
     ROOT / "integration/upstream-patches/0013-button-session-automation.patch",
     ROOT / "integration/upstream-patches/0014-button-layer-radio-groups.patch",
+    ROOT / "integration/upstream-patches/0015-button-mixed-widget-visibility.patch",
 )
 
 
