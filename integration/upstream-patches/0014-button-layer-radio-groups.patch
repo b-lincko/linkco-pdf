@@ -1,0 +1,92 @@
+--- a/crates/forms/src/button_run.rs
++++ b/crates/forms/src/button_run.rs
+@@ -10,7 +10,7 @@
+     /// The button shows or hides these fields (and their children).
+     ShowHide { fields: Vec<String>, hide: bool },
+     /// The button turns these layers on, off or over, in order.
+-    SetLayers(Vec<(af::LayerOp, (u32, u16))>),
++    SetLayers { changes: Vec<(af::LayerOp, (u32, u16))>, preserve_rb: bool },
+     /// The button asks the viewer to run a menu item. Nothing in the document changes.
+     Menu(String),
+     /// The button asks the viewer to go to this 0-based page. Nothing in the document changes.
+@@ -117,7 +117,7 @@
+             }
+             Ok(ButtonRun::ShowHide { fields: targets, hide })
+         }
+-        af::ButtonAction::SetLayers { changes, .. } => Ok(ButtonRun::SetLayers(changes)),
++        af::ButtonAction::SetLayers { changes, preserve_rb } => Ok(ButtonRun::SetLayers { changes, preserve_rb }),
+         af::ButtonAction::Named(n) => Ok(ButtonRun::Menu(n)),
+         af::ButtonAction::GoTo(p) => Ok(ButtonRun::Page(p)),
+         af::ButtonAction::Uri(u) => Ok(ButtonRun::Url(u)),
+--- a/crates/forms/src/tests.rs
++++ b/crates/forms/src/tests.rs
+@@ -9175,3 +9175,21 @@
+     assert!(matches!(run_button(&mut doc, "clear").unwrap(), ButtonRun::Unsupported(_)));
+     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
+ }
++
++#[test]
++fn fork_button_layer_action_preserves_radio_group_flag() {
++    let mut doc = fixture();
++    let go = field(&fields(&doc), "go").obj;
++    for flag in [None, Some(false), Some(true)] {
++        let mut action = Dict::new();
++        action.set(b"S".to_vec(), Object::name("SetOCGState"));
++        action.set(b"State".to_vec(), Object::Array(vec![Object::name("ON"), Object::Ref(ObjRef::new(30, 0))]));
++        if let Some(value) = flag {
++            action.set(b"PreserveRB".to_vec(), Object::Bool(value));
++        }
++        doc.update_dict(go, |d| d.set(b"A".to_vec(), Object::Dict(action))).unwrap();
++        let result = run_button(&mut doc, "go").unwrap();
++        assert!(!result.changed_document());
++        assert_eq!(result, ButtonRun::SetLayers { changes: vec![(af::LayerOp::On, (30, 0))], preserve_rb: flag.unwrap_or(true) });
++    }
++}
+--- a/crates/automation/src/forms.rs
++++ b/crates/automation/src/forms.rs
+@@ -482,7 +482,7 @@
+         let (what, mut out) = match run {
+             ButtonRun::Reset(fields) => ("reset", json!({ "fields": fields })),
+             ButtonRun::ShowHide { fields, hide } => ("show_hide", json!({ "fields": fields, "hide": hide })),
+-            ButtonRun::SetLayers(changes) => ("set_layers", json!({ "changes": layer_changes(&changes) })),
++            ButtonRun::SetLayers { changes, preserve_rb } => ("set_layers", json!({ "changes": layer_changes(&changes), "preserve_rb": preserve_rb })),
+             ButtonRun::Menu(menu) => ("menu", json!({ "menu": menu })),
+             ButtonRun::Page(p) => ("page", json!({ "page": p + 1 })),
+             ButtonRun::Url(url) => ("url", json!({ "url": url })),
+--- a/crates/automation/tests/it/form_buttons.rs
++++ b/crates/automation/tests/it/form_buttons.rs
+@@ -206,3 +206,34 @@
+     assert!(err.to_string().contains("XFA"), "{err}");
+     assert!(std::sync::Arc::ptr_eq(&before, &a.session().get(id).unwrap().bytes));
+ }
++
++#[test]
++fn layer_button_reports_preserve_radio_group_flag_without_editing() {
++    use pdfcraft_cos::{Dict, Document, Object, write_full};
++    use std::sync::Arc;
++
++    for flag in [None, Some(false), Some(true)] {
++        let dir = workdir(&format!("layers-{flag:?}"));
++        let path = seeded(&dir, None);
++        let mut cos = Document::open(Arc::new(std::fs::read(&path).unwrap())).unwrap();
++        let button = pdfcraft_engine::form_fields(&cos).iter().find(|f| f.name == "clear").unwrap().obj;
++        let group = cos.add(Object::Dict(Dict::new()));
++        let mut action = Dict::new();
++        action.set(b"S".to_vec(), Object::name("SetOCGState"));
++        action.set(b"State".to_vec(), Object::Array(vec![Object::name("ON"), Object::Ref(group)]));
++        if let Some(value) = flag {
++            action.set(b"PreserveRB".to_vec(), Object::Bool(value));
++        }
++        cos.update_dict(button, |d| d.set(b"A".to_vec(), Object::Dict(action))).unwrap();
++        std::fs::write(&path, write_full(&cos, &Default::default()).unwrap()).unwrap();
++        let mut a = auto();
++        let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++        let out = tool(&mut a, "form_run_button", json!({ "doc": doc, "field": "clear" }));
++        assert_eq!(out["did"], "set_layers", "{out}");
++        assert_eq!(out["preserve_rb"], json!(flag.unwrap_or(true)), "{out}");
++        assert_eq!(out["changes"].as_array().unwrap().len(), 1, "{out}");
++        assert_eq!(out["changes"][0]["op"], "on", "{out}");
++        assert_eq!(out["changed"], false, "{out}");
++        assert!(out["document"]["undo"].is_null(), "{out}");
++    }
++}

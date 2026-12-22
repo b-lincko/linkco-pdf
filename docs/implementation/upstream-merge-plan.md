@@ -96,9 +96,10 @@ submissions are reported, never sent. The core tests and staged suite passed in
 [CI run 50009551439](https://github.com/b-lincko/linkco-pdf/actions/runs/50009551439). The thirteenth patch adds staged session and automation wiring with fork regression tests, while
 refusing XFA, ambiguous widgets, and reset/hide when scripted or duplicate fields make upstream
 semantics uncertain. These are intentional partial-port limitations; action chains remain reported
-unsupported, and layer results do not yet carry upstream's `preserve_rb` flag. The full staged
-suite passed on the previous baseline in [CI run 50012940578](https://github.com/b-lincko/linkco-pdf/actions/runs/50012940578); CI on the new baseline is pending.
-This remains staged rather than in the app's normal build.
+unsupported. The fourteenth patch carries upstream's `preserve_rb` flag through layer-action
+results, so a viewer can respect radio-button layer groups; layer changes remain requests, not
+document edits. New core and automation tests cover explicit true, false, and the default.
+CI for this addition is pending. This remains staged rather than in the app's normal build.
 
 ## Integration order
 
@@ -348,4 +349,6 @@ CONFLICT (modify/delete): vendor/hayro-syntax/src/object/number.rs deleted in FE
 CONFLICT (content): Merge conflict in vendor/winit/src/platform_impl/linux/wayland/seat/pointer/mod.rs
 CONFLICT (add/add): Merge conflict in vendor/winit/src/platform_impl/linux/wayland/seat/pointer/scroll.rs
 CONFLICT (content): Merge conflict in xtask/src/screenshots.rs
+```
+hots.rs
 ```
