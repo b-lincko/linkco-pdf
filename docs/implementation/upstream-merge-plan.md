@@ -99,7 +99,7 @@ semantics uncertain. These are intentional partial-port limitations; action chai
 unsupported. The fourteenth patch carries upstream's `preserve_rb` flag through layer-action
 results, so a viewer can respect radio-button layer groups; layer changes remain requests, not
 document edits. New core and automation tests cover explicit true, false, and the default.
-CI for this addition is pending. This remains staged rather than in the app's normal build.
+The core, end-to-end and complete staged suite passed in [CI run 51008738813](https://github.com/b-lincko/linkco-pdf/actions/runs/51008738813). This remains staged rather than in the app's normal build.
 
 ## Integration order
 
