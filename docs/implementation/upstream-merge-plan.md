@@ -99,7 +99,7 @@ semantics uncertain. These are intentional partial-port limitations; action chai
 unsupported. The fourteenth patch carries upstream's `preserve_rb` flag through layer-action
 results, so a viewer can respect radio-button layer groups; layer changes remain requests, not
 document edits. New core and automation tests cover explicit true, false, and the default.
-The core, end-to-end and complete staged suite passed in [CI run 51008738813](https://github.com/b-lincko/linkco-pdf/actions/runs/51008738813). The fifteenth patch fixes show/hide actions for fields with mixed widget visibility, deduplicates overlapping targets, and avoids reporting fields with no widgets as changed. Core and automation undo/redo tests are included; Rust CI for this addition is pending. This remains staged rather than in the app's normal build.
+The core, end-to-end and complete staged suite passed in [CI run 51008738813](https://github.com/b-lincko/linkco-pdf/actions/runs/51008738813). The fifteenth patch fixes show/hide actions for fields with mixed widget visibility, deduplicates overlapping targets, and avoids reporting fields with no widgets as changed. Core and automation undo/redo tests and the full staged suite passed in [CI run 51074289113](https://github.com/b-lincko/linkco-pdf/actions/runs/51074289113). This remains staged rather than in the app's normal build.
 
 ## Integration order
 
