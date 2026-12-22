@@ -1,0 +1,349 @@
+--- a/crates/forms/src/regeneration.rs
++++ b/crates/forms/src/regeneration.rs
+@@ -57,7 +57,7 @@
+     for f in &chosen {
+         // A check box or radio button needs its /AP /N state dictionary for future toggles.
+         // Replacing it with a text stream destroys the off/on appearances.
+-        if matches!(f.kind, FieldKind::PushButton | FieldKind::CheckBox | FieldKind::Radio | FieldKind::Signature) {
++        if f.actions.scripts.format.is_some() || matches!(f.kind, FieldKind::PushButton | FieldKind::CheckBox | FieldKind::Radio | FieldKind::Signature) {
+             widgets.extend(f.widgets.iter().map(|_| (f.name.clone(), Appearances::Unsupported)));
+             continue;
+         }
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -114,7 +114,9 @@
+     Family as FontFamily, Hairlines, HairlinesFixed, HeaderFooter, HeaderFooterMark, Ink as TextInk, InkRenamed, MarkKind, PrinterMarks, SpotRefusal,
+     SpotsConverted, Watermark, ink_rename_refusal, spot_selection_refusal,
+ };
+-pub use pdfcraft_forms::{Completion as FormCompletion, completion as form_completion};
++pub use pdfcraft_forms::{
++    Appearances, Completion as FormCompletion, Regenerated as RegeneratedAppearances, completion as form_completion, fields as form_fields,
++};
+ 
+ pub use pdfcraft_forms::{
+     BorderStyle, CalculatedField, CalculationIssue, CalculationOrder, CheckStyle, Field as FormField, FieldAction, FieldChange, FieldFont,
+--- a/crates/engine/src/edit.rs
++++ b/crates/engine/src/edit.rs
+@@ -339,6 +339,10 @@
+         name: String,
+         value: FieldValue,
+     },
++    /// Redraw missing or stale form appearances, leaving stateful buttons intact.
++    RegenerateFieldAppearances {
++        names: Option<Vec<String>>,
++    },
+     /// Clear form: the named fields (all when `None`) back to their defaults.
+     ResetForm {
+         names: Option<Vec<String>>,
+--- a/crates/engine/src/edit/labels.rs
++++ b/crates/engine/src/edit/labels.rs
+@@ -107,6 +107,7 @@
+     "Fill in {name}",
+     "Set the image of {name}",
+     "Clear form",
++    "Regenerate field appearances",
+     "Add field",
+     "Change field properties",
+     "Delete field",
+@@ -284,6 +285,7 @@
+             Edit::SetFieldValue { name, .. } => Label::with("Fill in {name}", name.as_str()),
+             Edit::SetFieldImage { name, .. } | Edit::SetFieldImageTarget { name, .. } => Label::with("Set the image of {name}", name.as_str()),
+             Edit::ResetForm { .. } => Label::of("Clear form"),
++            Edit::RegenerateFieldAppearances { .. } => Label::of("Regenerate field appearances"),
+             Edit::AddField { .. } => Label::of("Add field"),
+             Edit::SetFieldProps { .. } => Label::of("Change field properties"),
+             Edit::DeleteField { .. } | Edit::DeleteWidget { .. } => Label::of("Delete field"),
+--- a/crates/engine/src/history.rs
++++ b/crates/engine/src/history.rs
+@@ -84,6 +84,7 @@
+         Edit::AddLink { .. } | Edit::SetLink { .. } | Edit::DeleteLink { .. } | Edit::RemoveLinks { .. } | Edit::AddLinks { .. } => Scope::Links,
+         Edit::SetFieldValue { .. }
+         | Edit::ResetForm { .. }
++        | Edit::RegenerateFieldAppearances { .. }
+         | Edit::SetFieldImage { .. }
+         | Edit::SetFieldImageTarget { .. }
+         | Edit::ApplyScriptChanges { .. } => Scope::Form,
+--- a/crates/engine/src/edit/run.rs
++++ b/crates/engine/src/edit/run.rs
+@@ -81,7 +81,7 @@
+                 Err(EditError::NotPermitted("comments"))
+             }
+         }
+-        Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::SetFieldImage { .. } | Edit::SetFieldImageTarget { .. } | Edit::ApplyScriptChanges { .. } | Edit::XfaEvent { .. } => {
++        Edit::SetFieldValue { .. } | Edit::ResetForm { .. } | Edit::RegenerateFieldAppearances { .. } | Edit::SetFieldImage { .. } | Edit::SetFieldImageTarget { .. } | Edit::ApplyScriptChanges { .. } | Edit::XfaEvent { .. } => {
+             if p.fill_forms() {
+                 Ok(())
+             } else {
+@@ -1003,6 +1003,9 @@
+                 pdfcraft_forms::set_button_icon_target(doc, name, object, img, px)?;
+             }
+         }
++        Edit::RegenerateFieldAppearances { names } => {
++            pdfcraft_forms::regenerate(doc, names.as_deref())?;
++        }
+         Edit::ResetForm { names } => {
+             if let Some(js) = cx.js.as_mut() {
+                 pdfcraft_forms::reset_with_formatting(doc, names.as_deref(), js, !cx.defer_reset_callbacks)?;
+--- a/crates/engine/src/session/editing.rs
++++ b/crates/engine/src/session/editing.rs
+@@ -257,6 +257,16 @@
+         doc.edit_notices.clear();
+         let name = doc.name.clone();
+         let is_xfa = doc.info.xfa.is_some();
++        fn regenerates(edit: &Edit) -> bool {
++            match edit {
++                Edit::RegenerateFieldAppearances { .. } => true,
++                Edit::Batch { edits, .. } => edits.iter().any(regenerates),
++                _ => false,
++            }
++        }
++        if is_xfa && regenerates(&edit) {
++            return Err(EditError::Invalid("appearance regeneration is not supported for XFA forms".into()));
++        }
+         let scope = scope_of(&edit);
+         let mut cx = EditCtx::new(now, doc.generation ^ (id.0 << 48));
+         if !js_off {
+--- a/crates/engine/src/session/view.rs
++++ b/crates/engine/src/session/view.rs
+@@ -357,6 +357,19 @@
+         self.docs.retain(|d| d.id != id);
+     }
+ 
++    /// Preview regeneration on a copy of the current document without creating an undo step.
++    pub fn preview_field_appearances(&self, id: DocId, names: Option<&[String]>) -> Result<crate::RegeneratedAppearances, EditError> {
++        let doc = self.get(id).ok_or(EditError::NoDocument)?;
++        if doc.info.xfa.is_some() {
++            return Err(EditError::Invalid("appearance regeneration is not supported for XFA forms".into()));
++        }
++        let mut cos = match doc.editor.as_ref() {
++            Some(editor) => editor.cos.clone(),
++            None => pdfcraft_cos::Document::open_with_password(doc.bytes.clone(), doc.password.as_deref()).map_err(|e| EditError::Write(e.to_string()))?,
++        };
++        super::guard(|| pdfcraft_forms::regenerate(&mut cos, names)).map_err(EditError::Write)?.map_err(EditError::Form)
++    }
++
+     /// Read completeness from the live form, including unsaved edits, without creating an undo step.
+     pub fn form_completion(&self, id: DocId) -> Result<crate::FormCompletion, EditError> {
+         let doc = self.get(id).ok_or(EditError::NoDocument)?;
+--- a/crates/automation/src/forms.rs
++++ b/crates/automation/src/forms.rs
+@@ -469,6 +469,36 @@
+                 None => out["warnings"] = Value::Array(cut),
+             }
+         }
++        Ok(out)
++    }
++
++    pub(crate) fn form_regenerate_appearances(&mut self, a: &Args) -> Result<Value> {
++        let names = a.get("fields").map(|_| a.strs("fields").map(|v| v.into_iter().map(str::to_owned).collect::<Vec<_>>())).transpose()?;
++        let id = self.doc(a)?.id;
++        let plan = self.session.preview_field_appearances(id, names.as_deref()).map_err(failed)?;
++        let mut out = if plan.drawn() > 0 {
++            self.apply(a, Edit::RegenerateFieldAppearances { names })?
++        } else {
++            crate::json::summary(self.doc(a)?)
++        };
++        let mut missing = Vec::new();
++        let mut stale = Vec::new();
++        let mut unsupported = Vec::new();
++        for (name, state) in plan.widgets {
++            let list = match state {
++                pdfcraft_engine::Appearances::Missing => &mut missing,
++                pdfcraft_engine::Appearances::Stale => &mut stale,
++                pdfcraft_engine::Appearances::Unsupported => &mut unsupported,
++                pdfcraft_engine::Appearances::Current => continue,
++            };
++            if !list.contains(&name) {
++                list.push(name);
++            }
++        }
++        out["drawn"] = json!(missing.len() + stale.len());
++        out["missing"] = json!(missing);
++        out["stale"] = json!(stale);
++        out["unsupported"] = json!(unsupported);
+         Ok(out)
+     }
+ 
+--- a/crates/automation/src/dispatch.rs
++++ b/crates/automation/src/dispatch.rs
+@@ -756,6 +756,7 @@
+             "form_focus" => self.form_focus(&a)?,
+             "form_set_image" => self.form_set_image(&a)?,
+             "form_reset" => self.form_reset(&a)?,
++            "form_regenerate_appearances" => self.form_regenerate_appearances(&a)?,
+             "form_add_field" => self.form_add_field(&a)?,
+             "form_add_field_table" => self.form_add_field_table(&a)?,
+             "form_set_props" => self.form_set_props(&a)?,
+--- a/crates/automation/src/tools.rs
++++ b/crates/automation/src/tools.rs
+@@ -595,6 +595,8 @@
+             }),
+             &["doc", "field", "event"],
+         )),
++        t("form_regenerate_appearances", "Regenerate field appearances", "Redraw missing or stale text and choice field appearances from their values. Check boxes, radio buttons, push buttons, signatures and custom-format-script fields are reported as unsupported and left untouched. XFA forms are refused. Undoable; fields limits the work by name.")
++            .with(schema(json!({ "doc": doc(), "fields": { "type": "array", "items": { "type": "string" } } }), &["doc"])),
+         t("form_reset", "Clear form", "Reset fields to their default values: all of them, or only those listed. Undoable.")
+             .destructive()
+             .with(schema(json!({ "doc": doc(), "fields": { "type": "array", "items": { "type": "string" } } }), &["doc"])),
+--- a/crates/automation/tests/it/main.rs
++++ b/crates/automation/tests/it/main.rs
+@@ -16,6 +16,7 @@
+ mod find_text;
+ mod form_bulk;
+ mod form_completion;
++mod form_appearances;
+ mod hostile_args;
+ mod image_opacity;
+ mod link_javascript;
+--- /dev/null
++++ b/crates/automation/tests/it/form_appearances.rs
+@@ -0,0 +1,149 @@
++//! Regenerating field appearances through the same tools the CLI and MCP use (REC-F01): a form
++//! whose fields carry a value but no appearance shows nothing, and there was no way to fix it.
++
++use std::sync::Arc;
++
++use pdfcraft_automation::{Automation, Content};
++use pdfcraft_cos::{Document, write_full};
++use pdfcraft_engine::{Edit, FieldValue, NewField, Session, form_fields};
++use serde_json::{Value, json};
++
++fn tool(a: &mut Automation, name: &str, args: Value) -> Value {
++    match a.call(name, &args).unwrap().remove(0) {
++        Content::Json(v) => v,
++        other => panic!("{name}: expected JSON: {other:?}"),
++    }
++}
++
++fn auto() -> Automation {
++    Automation::new().with_clock(|| 1_700_000_000)
++}
++
++fn workdir(test: &str) -> std::path::PathBuf {
++    let dir = std::env::temp_dir().join(format!("pdfcraft-form-ap-{test}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&dir);
++    std::fs::create_dir_all(&dir).unwrap();
++    dir
++}
++
++/// A one-page form with two filled text fields, written to `dir/form.pdf`.
++fn seeded(dir: &std::path::Path) -> String {
++    let mut s = Session::new();
++    let bytes = s.create_blank(300.0, 400.0, 1).unwrap();
++    let id = s.open("form.pdf", None, bytes, None).unwrap();
++    for (i, name) in ["alpha", "beta"].iter().enumerate() {
++        s.apply(
++            id,
++            Edit::AddField {
++                page: 0,
++                rect: [30.0, 300.0 - 30.0 * i as f64, 210.0, 324.0 - 30.0 * i as f64],
++                kind: NewField::Text { multiline: false },
++                name: Some((*name).into()),
++            },
++        )
++        .unwrap();
++    }
++    let edit = Edit::Batch {
++        label: "seed".into(),
++        edits: vec![
++            Edit::SetFieldValue { name: "alpha".into(), value: FieldValue::Text("Ada Lovelace".into()) },
++            Edit::SetFieldValue { name: "beta".into(), value: FieldValue::Text("Grace Hopper".into()) },
++        ],
++    };
++    s.apply(id, edit).unwrap();
++    let path = dir.join("form.pdf");
++    std::fs::write(&path, &*s.save_bytes(id).unwrap()).unwrap();
++    path.to_string_lossy().into_owned()
++}
++
++/// Remove every widget's `/AP`, as a producer that writes `/V` only leaves the file: the values
++/// are in the form, and nothing on the page shows them.
++fn strip_appearances(path: &str) {
++    let mut cos = Document::open(Arc::new(std::fs::read(path).unwrap())).unwrap();
++    let all = form_fields(&cos);
++    assert_eq!(all.len(), 2);
++    for f in &all {
++        for w in &f.widgets {
++            cos.update_dict(w.obj, |d| {
++                d.remove(b"AP");
++            })
++            .unwrap();
++        }
++    }
++    std::fs::write(path, write_full(&cos, &Default::default()).unwrap()).unwrap();
++}
++
++#[test]
++fn a_field_value_without_an_appearance_is_made_visible() {
++    let dir = workdir("visible");
++    let path = seeded(&dir);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    // The seeded form already draws its values, so a regenerate finds them all current.
++    let first = tool(&mut a, "form_regenerate_appearances", json!({ "doc": doc }));
++    assert_eq!(first["drawn"], 0, "the seeded appearances are already right: {first}");
++
++    strip_appearances(&path);
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    let out = tool(&mut a, "form_regenerate_appearances", json!({ "doc": doc }));
++    assert_eq!(out["drawn"], 2, "both fields needed an appearance: {out}");
++    assert_eq!(out["missing"].as_array().unwrap().len(), 2, "{out}");
++    assert!(out["stale"].as_array().unwrap().is_empty(), "{out}");
++    assert!(out["unsupported"].as_array().unwrap().is_empty(), "{out}");
++    // Nothing is left to do: what was drawn matches what the fields say.
++    let again = tool(&mut a, "form_regenerate_appearances", json!({ "doc": doc }));
++    assert_eq!(again["drawn"], 0, "a second run draws nothing: {again}");
++}
++
++#[test]
++fn regenerating_can_be_limited_and_an_unknown_field_is_an_error() {
++    let dir = workdir("limited");
++    let path = seeded(&dir);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    let out = tool(&mut a, "form_regenerate_appearances", json!({ "doc": doc, "fields": ["alpha"] }));
++    assert_eq!(out["drawn"], 0, "{out}");
++    // A name that is not a field is refused.
++    let err = a.call("form_regenerate_appearances", &json!({ "doc": doc, "fields": ["nope"] })).unwrap_err();
++    assert!(err.to_string().contains("nope"), "{err}");
++}
++
++#[test]
++fn a_document_without_a_form_says_so() {
++    let dir = workdir("none");
++    let s = Session::new();
++    let bytes = s.create_blank(300.0, 400.0, 1).unwrap();
++    let path = dir.join("plain.pdf");
++    std::fs::write(&path, &*bytes).unwrap();
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path.to_string_lossy() }))["doc"].as_u64().unwrap();
++    let err = a.call("form_regenerate_appearances", &json!({ "doc": doc })).unwrap_err();
++    assert!(err.to_string().to_lowercase().contains("form"), "{err}");
++}
++
++#[test]
++fn the_tool_is_in_the_catalogue_and_says_what_it_does() {
++    let def = pdfcraft_automation::tools().into_iter().find(|t| t.name == "form_regenerate_appearances").expect("in the catalogue");
++    assert!(!def.destructive, "redrawing an appearance destroys nothing");
++    assert!(def.description.contains("missing"), "{}", def.description);
++}
++
++#[test]
++fn regeneration_undo_redo_and_save_reopen_preserve_the_result() {
++    let dir = workdir("undo");
++    let path = seeded(&dir);
++    strip_appearances(&path);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    let first = tool(&mut a, "form_regenerate_appearances", json!({ "doc": doc }));
++    assert_eq!(first["drawn"], 2);
++    tool(&mut a, "edit_undo", json!({ "doc": doc }));
++    let after_undo = a.session().preview_field_appearances(pdfcraft_engine::DocId(doc), None).unwrap();
++    assert_eq!(after_undo.drawn(), 2);
++    tool(&mut a, "edit_redo", json!({ "doc": doc }));
++    assert_eq!(a.session().preview_field_appearances(pdfcraft_engine::DocId(doc), None).unwrap().drawn(), 0);
++    let out = dir.join("saved.pdf");
++    tool(&mut a, "doc_save", json!({ "doc": doc, "path": out.to_string_lossy() }));
++    let reopened = tool(&mut a, "doc_open", json!({ "path": out.to_string_lossy() }))["doc"].as_u64().unwrap();
++    assert_eq!(tool(&mut a, "form_regenerate_appearances", json!({ "doc": reopened }))["drawn"], 0);
++}

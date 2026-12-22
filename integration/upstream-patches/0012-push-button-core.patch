@@ -1,0 +1,330 @@
+--- a/crates/forms/src/lib.rs
++++ b/crates/forms/src/lib.rs
+@@ -22,6 +22,7 @@
+ mod author;
+ mod calc_order;
+ mod completion;
++mod button_run;
+ mod regeneration;
+ pub mod detect;
+ mod scripting;
+@@ -34,6 +35,9 @@
+ };
+ pub use calc_order::{CalculatedField, CalculationIssue, CalculationOrder, calculation_order, set_calculation_order};
+ pub use completion::{Completion, Missing, completion, completion_of};
++pub use button_run::{ButtonRun, run_button};
++#[cfg(test)]
++use button_run::field_hidden;
+ pub use regeneration::{Appearances, Regenerated, regenerate};
+ pub use scripting::{
+     DocumentTrigger, FieldChange, FieldEvent, NoScripts, PageEvent, PageScript, ScriptResult, Scripts, apply_script_changes, document_action_scripts,
+--- /dev/null
++++ b/crates/forms/src/button_run.rs
+@@ -0,0 +1,147 @@
++//! Fork headless push-button action support; no network requests are performed.
++
++use crate::{Document, Field, FieldChange, FieldKind, FormError, NoScripts, af, apply_script_changes, fields, reset};
++
++/// What clicking a push button did, or what it asks a viewer to do.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum ButtonRun {
++    /// The button reset these fields to their defaults (the ones whose value actually moved).
++    Reset(Vec<String>),
++    /// The button shows or hides these fields (and their children).
++    ShowHide { fields: Vec<String>, hide: bool },
++    /// The button turns these layers on, off or over, in order.
++    SetLayers(Vec<(af::LayerOp, (u32, u16))>),
++    /// The button asks the viewer to run a menu item. Nothing in the document changes.
++    Menu(String),
++    /// The button asks the viewer to go to this 0-based page. Nothing in the document changes.
++    Page(usize),
++    /// The button opens a web address. PdfCraft never opens it on its own.
++    Url(String),
++    /// The button submits the form to this address. PdfCraft never sends form data.
++    Submit(String),
++    /// The button shows this message.
++    Alert(String),
++    /// The button runs this JavaScript.
++    Script(String),
++    /// The button asks for an image (an image field).
++    ImportIcon,
++    /// The button has no mouse-up action.
++    Nothing,
++    /// The button carries an action this build does not model (`/Launch`, `/ImportData`, …): it
++    /// may well do something in a viewer, and nothing here does it.
++    Unsupported(String),
++}
++
++impl ButtonRun {
++    /// Whether running the action changed the document at all (so an undo step is worth making).
++    /// A reset that moved nothing, and a show/hide that found no field, changed nothing.
++    pub fn changed_document(&self) -> bool {
++        match self {
++            ButtonRun::Reset(fields) => !fields.is_empty(),
++            ButtonRun::ShowHide { fields, .. } => !fields.is_empty(),
++            _ => false,
++        }
++    }
++}
++
++/// Run a push button's mouse-up action, the way clicking it in the app does, but reported rather
++/// than performed by a viewer: the parts that change the document (a reset, showing or hiding
++/// fields) are applied, so a caller that runs an action on the server gets the state a click
++/// would leave; the parts that belong to a viewer (going to a page, opening a URL, printing,
++/// submitting, an alert, a script) are returned for the caller to carry out. `name` must be a
++/// push button; any other field is `Invalid`.
++pub fn run_button(doc: &mut Document, name: &str) -> Result<ButtonRun, FormError> {
++    let all = fields(doc);
++    let mut matching = all.iter().filter(|f| f.name == name);
++    let f = matching.next().ok_or_else(|| FormError::NoSuchField(name.into()))?;
++    if matching.next().is_some() {
++        return Err(FormError::Invalid(format!("{name:?} identifies more than one field")));
++    }
++    if f.kind != FieldKind::PushButton {
++        return Err(FormError::Invalid(format!("{name:?} is not a push button")));
++    }
++    // The fork handles one action, not /Next chains. Refuse before making any edit.
++    let action = |dict: &crate::Dict| {
++        dict.get(b"A").cloned().or_else(|| dict.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().and_then(|aa| aa.get(b"U").cloned())))
++    };
++    let raw = doc.get(f.obj).as_dict().and_then(action).or_else(|| f.widgets.iter().find_map(|w| doc.get(w.obj).as_dict().and_then(action)));
++    if raw.as_ref().and_then(|a| doc.resolve(a).as_dict().and_then(|d| d.get(b"Next").cloned())).is_some() {
++        return Ok(ButtonRun::Unsupported("chained button actions are not supported".into()));
++    }
++    let Some(action) = f.button.clone() else {
++        return Ok(if raw.is_some() { ButtonRun::Unsupported("an action this build does not run".into()) } else { ButtonRun::Nothing });
++    };
++    match action {
++        af::ButtonAction::Reset { fields, exclude } => {
++            // Which fields the action names, and which of them the reset actually moved: a field
++            // already at its default is named by the action but not changed, and the answer says
++            // what was done, not what was asked for.
++            let names = reset_names(&all, &fields, exclude);
++            let mut before: Vec<(String, Vec<String>)> = Vec::new();
++            for f in all.iter().filter(|f| names.contains(&f.name)) {
++                before.push((f.name.clone(), f.value.clone()));
++            }
++            reset(doc, Some(&names))?;
++            // `fields` above is the action's own list, so the function is named by path.
++            let after = crate::fields(doc);
++            let mut moved: Vec<String> = Vec::new();
++            for (n, was) in before {
++                if after.iter().find(|f| f.name == n).is_some_and(|f| f.value != was) {
++                    moved.push(n);
++                }
++            }
++            Ok(ButtonRun::Reset(moved))
++        }
++        af::ButtonAction::ShowHide { fields, hide } => {
++            // A name in the action that is not a field is skipped, as a viewer would find nothing
++            // to hide; a name that is one takes its children with it, as `display` does. Only the
++            // fields this actually moved are reported, so a second press of a Hide button is not
++            // mistaken for work done.
++            let mut targets: Vec<String> = Vec::new();
++            for t in &fields {
++                let prefix = format!("{t}.");
++                for f in all.iter() {
++                    // `field_hidden` is false for a field with no widget: nothing to show or hide.
++                    let named = &f.name == t || f.name.starts_with(&prefix);
++                    if named && field_hidden(f) != hide {
++                        targets.push(f.name.clone());
++                    }
++                }
++            }
++            let changes: Vec<FieldChange> = targets
++                .iter()
++                .map(|n| FieldChange { name: n.clone(), display: Some(if hide { 1 } else { 0 }), ..Default::default() })
++                .collect();
++            if !changes.is_empty() {
++                apply_script_changes(doc, &changes, &mut NoScripts)?;
++            }
++            Ok(ButtonRun::ShowHide { fields: targets, hide })
++        }
++        af::ButtonAction::SetLayers { changes, .. } => Ok(ButtonRun::SetLayers(changes)),
++        af::ButtonAction::Named(n) => Ok(ButtonRun::Menu(n)),
++        af::ButtonAction::GoTo(p) => Ok(ButtonRun::Page(p)),
++        af::ButtonAction::Uri(u) => Ok(ButtonRun::Url(u)),
++        af::ButtonAction::Submit(u) => Ok(ButtonRun::Submit(u)),
++        af::ButtonAction::Alert(m) => Ok(ButtonRun::Alert(m)),
++        af::ButtonAction::Script(js) => Ok(ButtonRun::Script(js)),
++        af::ButtonAction::ImportIcon => Ok(ButtonRun::ImportIcon),
++    }
++}
++
++/// Whether a field is hidden: every one of its widgets carries the Hidden or NoView flag, which is
++/// what a `display` change sets. A field with no widget is not hidden by anything.
++pub(crate) fn field_hidden(f: &Field) -> bool {
++    !f.widgets.is_empty() && f.widgets.iter().all(|w| w.hidden)
++}
++
++/// The field names a reset action resets: the listed ones (and their children), or all but them
++/// when the action's exclude flag is set, or all of them when it lists none.
++fn reset_names(all: &[Field], fields: &[String], exclude: bool) -> Vec<String> {
++    let listed = |n: &String| fields.iter().any(|f| n == f || n.starts_with(&format!("{f}.")));
++    match (fields.is_empty(), exclude) {
++        (true, _) => all.iter().map(|f| f.name.clone()).collect(),
++        (false, false) => all.iter().map(|f| f.name.clone()).filter(listed).collect(),
++        (false, true) => all.iter().map(|f| f.name.clone()).filter(|n| !listed(n)).collect(),
++    }
++}
++
+--- a/crates/forms/src/tests.rs
++++ b/crates/forms/src/tests.rs
+@@ -8936,3 +8936,157 @@
+     assert!(matches!(regenerate(&mut doc, None), Err(FormError::NoForm)));
+ }
+ 
++
++/// One page with a text field the reset has something to do to (a value that differs from its
++/// default), a check box that is on, and a button per action kind. Each button's action is a
++/// hand-written dictionary, so the tests exercise the same parser the app reads with.
++fn buttons() -> Document {
++    document(&buttons_objs())
++}
++
++/// The objects behind `buttons()`, so a test can vary one button's action and rebuild.
++fn buttons_objs() -> Vec<String> {
++    vec![
++        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>".into(),                                          // 1
++        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 600 800] >>".into(),                           // 2
++        "<< /Type /Page /Parent 2 0 R /Annots [10 0 R 11 0 R 12 0 R 20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R 26 0 R] >>".into(), // 3
++        "<< /Fields [10 0 R 11 0 R 12 0 R 20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R 26 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R /ZaDb 6 0 R >> >> >>".into(), // 4
++        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),                                      // 5
++        "<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>".into(),                                   // 6
++        "null".into(),
++        "null".into(),
++        "null".into(),
++        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Ada) /DV (Ada) /Rect [50 700 250 720] /P 3 0 R >>".into(), // 10
++        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (notes) /V (typed) /DV () /Rect [50 600 250 620] /P 3 0 R >>".into(), // 11
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree) /V /Yes /AS /Yes /DV /Off /Rect [300 700 315 715] /P 3 0 R >>".into(), // 12
++        "null".into(),
++        "null".into(),
++        "null".into(),
++        "null".into(),
++        "null".into(),
++        "null".into(),
++        "null".into(),
++        // 20: a push button that resets only `notes`.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (clear) /Ff 65536 /Rect [300 600 380 620] /P 3 0 R /A << /S /ResetForm /Fields [(notes)] >> >>".into(),
++        // 21: a push button that resets everything but `name`.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (keep) /Ff 65536 /Rect [300 560 380 580] /P 3 0 R /A << /S /ResetForm /Fields [(name)] /Flags 1 >> >>".into(),
++        // 22: a push button that hides `notes`.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (cover) /Ff 65536 /Rect [300 520 380 540] /P 3 0 R /A << /S /Hide /T (notes) /H true >> >>".into(),
++        // 23: a push button that asks for things only a viewer can do.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (send) /Ff 65536 /Rect [300 480 380 500] /P 3 0 R /A << /S /URI /URI (https://example.com/x) >> >>".into(),
++        // 24: a push button that goes to the first page.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (home) /Ff 65536 /Rect [300 440 380 460] /P 3 0 R /A << /S /GoTo /D [3 0 R /Fit] >> >>".into(),
++        // 25: a push button with no action at all.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (idle) /Ff 65536 /Rect [300 400 380 420] /P 3 0 R >>".into(),
++        // 26: a push button that launches a file: an action kind this build does not model.
++        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (launch) /Ff 65536 /Rect [300 360 380 380] /P 3 0 R /A << /S /Launch /F (report.exe) >> >>".into(),
++    ]
++}
++
++/// A reset button returns every field to its default value, and says which fields it touched —
++/// only the ones it names, and only those whose value actually moved.
++#[test]
++fn fork_button_a_reset_button_clears_the_fields_it_names() {
++    let mut doc = buttons();
++    let run = run_button(&mut doc, "clear").unwrap();
++    assert_eq!(run, ButtonRun::Reset(vec!["notes".into()]), "only the field that had a value different from its default");
++    let all = fields(&doc);
++    assert!(field(&all, "notes").value.is_empty(), "notes is back to its default");
++    assert_eq!(field(&all, "name").value, ["Ada"], "the unnamed field was left alone");
++    assert!(run.changed_document());
++    // A field already at its default is named by the action but not changed, so a second press
++    // reports nothing and — because it moved nothing — is not a change at all.
++    let again = run_button(&mut doc, "clear").unwrap();
++    assert_eq!(again, ButtonRun::Reset(Vec::new()), "nothing was left to move");
++    assert!(!again.changed_document(), "an action that moved nothing changed nothing");
++}
++
++/// The exclude flag inverts the list: a reset of everything but the named fields.
++#[test]
++fn fork_button_a_reset_button_with_exclude_clears_the_rest() {
++    let mut doc = buttons();
++    let run = run_button(&mut doc, "keep").unwrap();
++    assert!(matches!(&run, ButtonRun::Reset(n) if n.iter().any(|f| f == "notes") && !n.iter().any(|f| f == "name")), "{run:?}");
++    let all = fields(&doc);
++    assert_eq!(field(&all, "name").value, ["Ada"], "the excluded field kept its value");
++    assert!(field(&all, "notes").value.is_empty());
++    assert!(field(&all, "agree").value.is_empty(), "a check box goes back to its default");
++}
++
++/// A hide action sets the display flag on the fields it names, and says which ones it moved.
++#[test]
++fn fork_button_a_show_hide_button_hides_its_fields() {
++    let mut doc = buttons();
++    let run = run_button(&mut doc, "cover").unwrap();
++    assert_eq!(run, ButtonRun::ShowHide { fields: vec!["notes".into()], hide: true });
++    assert!(run.changed_document());
++    let all = fields(&doc);
++    assert!(field_hidden(field(&all, "notes")), "the field is hidden");
++    assert!(!field_hidden(field(&all, "name")), "the field the action did not name is not hidden");
++    // Pressing it again finds the field already hidden: nothing moves, so nothing is claimed.
++    let again = run_button(&mut doc, "cover").unwrap();
++    assert_eq!(again, ButtonRun::ShowHide { fields: Vec::new(), hide: true });
++    assert!(!again.changed_document(), "an action that moved nothing made no change");
++}
++
++/// The actions that need a viewer are reported, and change nothing: no undo step, no edit.
++#[test]
++fn fork_button_viewer_actions_are_reported_not_performed() {
++    let mut doc = buttons();
++    let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
++    let run = run_button(&mut doc, "send").unwrap();
++    assert_eq!(run, ButtonRun::Url("https://example.com/x".into()));
++    assert!(!run.changed_document(), "opening a URL changes the document nowhere");
++    let after = write_incremental(&doc, &SaveOptions::default()).unwrap();
++    assert_eq!(before, after, "the document is byte-for-byte unchanged");
++
++    // A page destination is where the viewer would go (0-based here; the tool reports it 1-based).
++    let page = run_button(&mut doc, "home").unwrap();
++    assert_eq!(page, ButtonRun::Page(0));
++    assert!(!page.changed_document());
++
++    let idle = run_button(&mut doc, "idle").unwrap();
++    assert_eq!(idle, ButtonRun::Nothing);
++    assert!(!idle.changed_document());
++
++    // A button whose action is a kind this build does not model says so: it is not "nothing",
++    // which would tell a caller the button does nothing when in a viewer it may well do something.
++    let launch = run_button(&mut doc, "launch").unwrap();
++    assert!(matches!(&launch, ButtonRun::Unsupported(_)), "{launch:?}");
++    assert!(!launch.changed_document());
++    let all = fields(&doc);
++    assert!(field(&all, "launch").button.is_none(), "the action was not modelled");
++}
++
++/// Only a push button runs; a text field's name is refused, as is an unknown one.
++#[test]
++fn fork_button_only_push_buttons_run() {
++    let mut doc = buttons();
++    assert!(matches!(run_button(&mut doc, "nope"), Err(FormError::NoSuchField(n)) if n == "nope"));
++    assert!(matches!(run_button(&mut doc, "name"), Err(FormError::Invalid(m)) if m.contains("not a push button")));
++}
++
++/// A hide action that also names fields the form does not have still hides the ones it finds, and
++/// reports only those: a viewer looking for a field that is not there simply finds nothing.
++#[test]
++fn fork_button_a_hide_action_reports_only_the_fields_it_finds() {
++    let mut objs = buttons_objs();
++    // The button hides a field that is there and one that is not.
++    objs[21] = "<< /Type /Annot /Subtype /Widget /FT /Btn /T (cover) /Ff 65536 /Rect [300 520 380 540] /P 3 0 R /A << /S /Hide /T [(notes) (ghost)] /H true >> >>"
++        .into();
++    let mut doc = document(&objs);
++    let run = run_button(&mut doc, "cover").unwrap();
++    assert_eq!(run, ButtonRun::ShowHide { fields: vec!["notes".into()], hide: true }, "only the field that exists is reported");
++    assert!(field_hidden(field(&fields(&doc), "notes")));
++}
++
++
++#[test]
++fn fork_button_chains_are_refused_without_changes() {
++    let mut objs = buttons_objs();
++    objs[19] = objs[19].replace("/Fields [(notes)]", "/Fields [(notes)] /Next << /S /URI /URI (https://example.com) >>");
++    let mut doc = document(&objs);
++    let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
++    assert!(matches!(run_button(&mut doc, "clear").unwrap(), ButtonRun::Unsupported(_)));
++    assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
++}

@@ -1,0 +1,271 @@
+--- a/crates/forms/src/lib.rs
++++ b/crates/forms/src/lib.rs
+@@ -22,6 +22,7 @@
+ mod author;
+ mod calc_order;
+ mod completion;
++mod regeneration;
+ pub mod detect;
+ mod scripting;
+ pub mod table;
+@@ -33,6 +34,7 @@
+ };
+ pub use calc_order::{CalculatedField, CalculationIssue, CalculationOrder, calculation_order, set_calculation_order};
+ pub use completion::{Completion, Missing, completion, completion_of};
++pub use regeneration::{Appearances, Regenerated, regenerate};
+ pub use scripting::{
+     DocumentTrigger, FieldChange, FieldEvent, NoScripts, PageEvent, PageScript, ScriptResult, Scripts, apply_script_changes, document_action_scripts,
+     document_scripts, document_scripts_named, page_scripts, set_document_script, set_field_script,
+--- /dev/null
++++ b/crates/forms/src/regeneration.rs
+@@ -0,0 +1,119 @@
++//! Appearance regeneration adapted from the fork (REC-F01).
++
++use crate::{Dict, Document, Field, FieldKind, FormError, Object, Widget, appearance, fields, values::merged_appearance};
++use pdfcraft_cos::Stream;
++
++/// What one widget's appearance needed, and what was done.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Appearances {
++    /// The widget draws what the field's value, font and colours say; nothing was drawn.
++    Current,
++    /// The widget had no `/AP`, so its value could not be seen at all.
++    Missing,
++    /// The widget had an `/AP` that does not match what the field would draw now.
++    Stale,
++    /// A button, check box, radio button, or signature needs a different appearance; left alone.
++    Unsupported,
++}
++
++/// Every widget whose appearance is missing or stale, with the field it belongs to.
++#[derive(Clone, Debug)]
++pub struct Regenerated {
++    /// In document tab order, each widget once.
++    pub widgets: Vec<(String, Appearances)>,
++}
++
++impl Regenerated {
++    /// How many widgets were redrawn (missing or stale).
++    pub fn drawn(&self) -> usize {
++        self.widgets.iter().filter(|(_, a)| matches!(a, Appearances::Missing | Appearances::Stale)).count()
++    }
++}
++
++/// Regenerate the appearances of text and choice fields from their current value, `/DA` and
++/// `/MK`, the same drawing [`set_value`] makes after a fill — for a form whose appearances are
++/// missing (a value set by a producer that wrote `/V` only, so the value is invisible) or stale
++/// (the value, font or colour changed under an appearance made for the old one).
++///
++/// Only an appearance that is missing or does not match what would be drawn is replaced: a widget
++/// whose `/AP` is already what this would draw keeps it, so nothing changes on a second run and an
++/// appearance a producer made more carefully than this code can is left alone. Push buttons,
++/// check boxes, radio buttons and signatures need different appearance handling and are reported
++/// [`Appearances::Unsupported`] and left as they are. In particular, a check box or radio button's
++/// normal appearance is a dictionary of states, not a single text appearance stream. `names` limits the work to those fields
++/// (all when `None`), and a name that is not a field is an error.
++pub fn regenerate(doc: &mut Document, names: Option<&[String]>) -> Result<Regenerated, FormError> {
++    let all = fields(doc);
++    if all.is_empty() {
++        return Err(FormError::NoForm);
++    }
++    if let Some(n) = names
++        && let Some(missing) = n.iter().find(|n| !all.iter().any(|f| &f.name == *n))
++    {
++        return Err(FormError::NoSuchField(missing.clone()));
++    }
++    let chosen: Vec<Field> = all.iter().filter(|f| names.is_none_or(|n| n.contains(&f.name))).cloned().collect();
++    let mut widgets = Vec::new();
++    for f in &chosen {
++        // A check box or radio button needs its /AP /N state dictionary for future toggles.
++        // Replacing it with a text stream destroys the off/on appearances.
++        if matches!(f.kind, FieldKind::PushButton | FieldKind::CheckBox | FieldKind::Radio | FieldKind::Signature) {
++            widgets.extend(f.widgets.iter().map(|_| (f.name.clone(), Appearances::Unsupported)));
++            continue;
++        }
++        for w in &f.widgets {
++            let want = appearance::field_appearance(doc, f, w, &f.value);
++            let state = if !has_normal(doc, w) {
++                Appearances::Missing
++            } else if same_normal(doc, w, &want) {
++                Appearances::Current
++            } else {
++                Appearances::Stale
++            };
++            if matches!(state, Appearances::Missing | Appearances::Stale) {
++                let ap = doc.add(Object::Stream(want));
++                let mut fresh = Dict::new();
++                fresh.set(b"N".to_vec(), Object::Ref(ap));
++                let apd = merged_appearance(doc, w.obj, &fresh);
++                doc.update_dict(w.obj, |d| d.set(b"AP".to_vec(), Object::Dict(apd)))?;
++            }
++            widgets.push((f.name.clone(), state));
++        }
++    }
++    Ok(Regenerated { widgets })
++}
++
++/// Whether a widget has a normal appearance at all.
++fn has_normal(doc: &Document, w: &Widget) -> bool {
++    let Some(ap) = doc.get(w.obj).as_dict().and_then(|d| d.get(b"AP").map(|a| doc.resolve(a))) else { return false };
++    let Some(n) = ap.as_dict().and_then(|d| d.get(b"N").map(|n| doc.resolve(n))) else { return false };
++    matches!(&*n, Object::Stream(_)) || n.as_dict().is_some_and(|d| !d.is_empty())
++}
++
++/// The bytes a widget's normal appearance draws, when it has one.
++fn stored_normal(doc: &Document, w: &Widget) -> Option<Vec<u8>> {
++    let ap = doc.get(w.obj).as_dict().and_then(|d| d.get(b"AP").map(|a| doc.resolve(a)))?;
++    let n = ap.as_dict().and_then(|d| d.get(b"N").map(|n| doc.resolve(n)))?;
++    match &*n {
++        Object::Stream(s) => s.decoded().ok(),
++        // A dictionary of states: the one the widget shows now.
++        Object::Dict(d) => match d.get(w.state.as_deref()?.as_bytes()).map(|s| doc.resolve(s)) {
++            Some(o) => match &*o {
++                Object::Stream(s) => s.decoded().ok(),
++                _ => None,
++            },
++            None => None,
++        },
++        _ => None,
++    }
++}
++
++/// Whether the widget's normal appearance already draws what `want` would draw. A stored stream
++/// that cannot be decoded is treated as different, so it is redrawn rather than trusted.
++fn same_normal(doc: &Document, w: &Widget, want: &Stream) -> bool {
++    match (stored_normal(doc, w), want.decoded()) {
++        (Some(have), Ok(want)) => have == want,
++        _ => false,
++    }
++}
++
+--- a/crates/forms/src/tests.rs
++++ b/crates/forms/src/tests.rs
+@@ -8896,3 +8896,128 @@
+     let right = text_x(&doc);
+     assert!(right > left + 50.0, "right alignment moves the text to the right of the 100 pt widget: {left} -> {right}");
+ }
++
++/// The gap this closes: a producer wrote `/V` without an appearance, so the value cannot be seen.
++/// Regenerating draws it; a second run finds everything current and changes nothing.
++#[test]
++fn fork_regeneration_a_value_without_an_appearance_becomes_visible_and_then_stays_put() {
++    let mut doc = fixture();
++    let before = fields(&doc);
++    let name = field(&before, "name");
++    assert!(doc.get(name.widgets[0].obj).as_dict().unwrap().get(b"AP").is_none(), "the fixture's field has no appearance");
++    // Readable as a value, invisible on the page: that is the bug.
++    assert_eq!(name.value, ["Ada"]);
++
++    let plan = regenerate(&mut doc, None).unwrap();
++    let missing: Vec<&str> = plan.widgets.iter().filter(|(_, a)| *a == Appearances::Missing).map(|(n, _)| n.as_str()).collect();
++    assert!(missing.contains(&"name"), "the field with no appearance is reported missing: {missing:?}");
++    assert!(plan.drawn() > 0);
++
++    let doc = reopen(&doc);
++    let all = fields(&doc);
++    let name = field(&all, "name");
++    let drawn = ap(&doc, &name.widgets[0]);
++    assert!(drawn.contains("Ada"), "the value is drawn into the appearance now: {drawn}");
++    // The /MK background the fixture gives this field ([1 1 0.9]) is drawn behind the text.
++    assert!(drawn.contains("1 1 0.9 rg"), "the /MK background colour is drawn: {drawn}");
++
++    // Second run: everything already right, nothing redrawn, and the file does not change.
++    let mut doc = fixture();
++    regenerate(&mut doc, None).unwrap();
++    let bytes_after_first = write_incremental(&doc, &SaveOptions::default()).unwrap();
++    let plan = regenerate(&mut doc, None).unwrap();
++    assert_eq!(plan.drawn(), 0, "a second run draws nothing: {:?}", plan.widgets);
++    assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), bytes_after_first, "a second run changes no bytes");
++}
++
++/// A stale appearance — one made for an older value — is redrawn; one that already matches is not.
++#[test]
++fn fork_regeneration_a_stale_appearance_is_redrawn_and_a_current_one_is_left_alone() {
++    let mut doc = fixture();
++    // "name" has the value Ada and no appearance. Draw it, so the widget now shows Ada...
++    let plan = regenerate(&mut doc, None).unwrap();
++    let drawn_for_ada = plan.widgets.iter().filter(|(n, a)| n == "name" && *a == Appearances::Missing).count();
++    assert_eq!(drawn_for_ada, 1, "name had no appearance: {:?}", plan.widgets);
++    // ...then change the value behind the appearance's back, as a producer that writes /V only
++    // does, and regenerate again: the appearance now shows the old value and must be redrawn.
++    let all = fields(&doc);
++    let name = field(&all, "name").obj;
++    doc.update_dict(name, |d| d.set(b"V".to_vec(), pdfcraft_cos::PdfString::text("Grace"))).unwrap();
++    let plan = regenerate(&mut doc, None).unwrap();
++    let stale: Vec<&str> = plan.widgets.iter().filter(|(_, a)| *a == Appearances::Stale).map(|(n, _)| n.as_str()).collect();
++    assert_eq!(stale, ["name"], "the field whose value moved under its appearance is reported stale: {:?}", plan.widgets);
++    // The saved file draws the new value, and a third run has nothing left to do.
++    let doc = reopen(&doc);
++    let all = fields(&doc);
++    assert!(ap(&doc, &field(&all, "name").widgets[0]).contains("Grace"), "the appearance shows the new value");
++    let mut doc = doc;
++    assert_eq!(regenerate(&mut doc, None).unwrap().drawn(), 0, "a third run draws nothing");
++}
++
++/// A button's icon and a signature's mark are not drawn from a value: reported, not invented.
++#[test]
++fn fork_regeneration_buttons_and_signatures_are_reported_as_unsupported_and_left_alone() {
++    let mut doc = fixture();
++    let plan = regenerate(&mut doc, None).unwrap();
++    let unsupported: Vec<&str> = plan.widgets.iter().filter(|(_, a)| *a == Appearances::Unsupported).map(|(n, _)| n.as_str()).collect();
++    assert!(unsupported.contains(&"go"), "the push button is unsupported: {unsupported:?}");
++    assert!(!unsupported.contains(&"name"), "a text field is not");
++    let doc = reopen(&doc);
++    let all = fields(&doc);
++    let go = field(&all, "go");
++    assert!(doc.get(go.widgets[0].obj).as_dict().unwrap().get(b"AP").is_none(), "the button keeps having no appearance");
++}
++
++/// A field's normal state dictionary must survive a regeneration and later toggles.
++#[test]
++fn fork_regeneration_regeneration_preserves_checkbox_and_radio_appearance_states() {
++    let mut doc = fixture();
++    let before = fields(&doc);
++    let mut snapshots = Vec::new();
++    for name in ["agree", "size", "bare"] {
++        for widget in &field(&before, name).widgets {
++            snapshots.push((widget.obj, doc.get(widget.obj)));
++        }
++    }
++    let plan = regenerate(&mut doc, None).unwrap();
++    for name in ["agree", "size", "bare"] {
++        assert!(plan.widgets.iter().any(|(n, state)| n == name && *state == Appearances::Unsupported), "{name}: {:?}", plan.widgets);
++    }
++    for (obj, original) in snapshots {
++        assert_eq!(*doc.get(obj), *original, "regeneration must not replace a button widget's state appearances");
++    }
++    let mut doc = reopen(&doc);
++    set_value(&mut doc, "agree", &FieldValue::Check(true)).unwrap();
++    set_value(&mut doc, "size", &FieldValue::Radio(Some("S".into()))).unwrap();
++    let doc = reopen(&doc);
++    let all = fields(&doc);
++    assert_eq!(field(&all, "agree").value, ["Yes"]);
++    assert_eq!(field(&all, "size").value, ["S"]);
++    assert!(field(&all, "agree").widgets[0].on_state.is_some());
++    assert!(field(&all, "size").widgets.iter().all(|w| w.on_state.is_some()));
++}
++
++/// Limiting the work by name, and refusing a name that is not a field.
++#[test]
++fn fork_regeneration_regenerate_can_be_limited_to_named_fields_and_refuses_unknown_ones() {
++    let mut doc = fixture();
++    let only = ["name".to_string()];
++    let plan = regenerate(&mut doc, Some(&only)).unwrap();
++    assert!(plan.widgets.iter().all(|(n, _)| n == "name"), "only the named field was looked at: {:?}", plan.widgets);
++    assert_eq!(plan.drawn(), 1);
++    // The unnamed fields still have no appearance: the limit was real.
++    let all = fields(&doc);
++    let other = field(&all, "notes");
++    assert!(doc.get(other.widgets[0].obj).as_dict().unwrap().get(b"AP").is_none());
++
++    let unknown = ["nope".to_string()];
++    assert!(matches!(regenerate(&mut doc, Some(&unknown)), Err(FormError::NoSuchField(n)) if n == "nope"));
++}
++
++/// A document with no form has nothing to regenerate, and says so rather than doing nothing.
++#[test]
++fn fork_regeneration_a_document_without_a_form_is_refused() {
++    let mut doc = one_page();
++    assert!(matches!(regenerate(&mut doc, None), Err(FormError::NoForm)));
++}
++

@@ -1,0 +1,102 @@
+--- a/crates/automation/src/error.rs
++++ b/crates/automation/src/error.rs
+@@ -9,6 +9,17 @@
+     Failed(String),
+ }
+
++impl ToolError {
++    /// Stable machine-readable failure kind, independent of the human-readable message.
++    pub fn kind(&self) -> &'static str {
++        match self {
++            Self::UnknownTool(_) => "unsupported",
++            Self::InvalidArgs(_) => "usage",
++            Self::Failed(_) => "failed",
++        }
++    }
++}
++
+ impl std::fmt::Display for ToolError {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+         match self {
+@@ -31,3 +42,15 @@
+         failed(e)
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::ToolError;
++
++    #[test]
++    fn failure_kinds_are_stable() {
++        assert_eq!(ToolError::UnknownTool("x".into()).kind(), "unsupported");
++        assert_eq!(ToolError::InvalidArgs("x".into()).kind(), "usage");
++        assert_eq!(ToolError::Failed("x".into()).kind(), "failed");
++    }
++}
+--- a/crates/automation/src/mcp.rs
++++ b/crates/automation/src/mcp.rs
+@@ -208,8 +208,10 @@
+                     };
+                     return Ok(match session.call(&inner, &inner_args) {
+                         Ok(content) => tool_content(&inner, content),
+-                        Err(ToolError::UnknownTool(t)) => tool_error(&format!("unknown tool {t:?}; use tool_search to find the right name")),
+-                        Err(e) => tool_error(&e.to_string()),
++                        Err(ToolError::UnknownTool(t)) => {
++                            typed_tool_error("unsupported", &format!("unknown tool {t:?}; use tool_search to find the right name"))
++                        }
++                        Err(e) => typed_tool_error(e.kind(), &e.to_string()),
+                     });
+                 }
+                 if let Some(def) = crate::tools::find(name) {
+@@ -231,7 +233,7 @@
+                 match session.call(name, &args) {
+                     Ok(content) => Ok(tool_content(name, content)),
+                     Err(ToolError::UnknownTool(t)) => Err((INVALID_PARAMS, format!("unknown tool {t:?}"))),
+-                    Err(e) => Ok(tool_error(&e.to_string())),
++                    Err(e) => Ok(typed_tool_error(e.kind(), &e.to_string())),
+                 }
+             }
+             "resources/list" => Ok(json!({ "resources": self.resource_list()? })),
+@@ -427,6 +429,15 @@
+     json!({ "content": [{ "type": "text", "text": message }], "isError": true })
+ }
+
++/// A typed automation failure, retaining the text block for older clients.
++fn typed_tool_error(kind: &str, message: &str) -> Value {
++    json!({
++        "content": [{ "type": "text", "text": message }],
++        "structuredContent": { "error": { "kind": kind, "message": message } },
++        "isError": true,
++    })
++}
++
+ /// The resource behind a `pdfcraft://` URI.
+ #[derive(Debug, PartialEq)]
+ enum Resource {
+@@ -597,6 +608,25 @@
+     use crate::Automation;
+
+     #[test]
++    fn automation_failures_have_machine_readable_kinds() {
++        let mut server = McpServer::new(Automation::new());
++        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
++            "params": { "name": "doc_info", "arguments": { "doc": "not a number" } } });
++        let reply = server.handle(&request).unwrap();
++        let result = &reply["result"];
++        assert_eq!(result["isError"], true);
++        assert_eq!(result["structuredContent"]["error"]["kind"], "usage");
++        assert_eq!(result["structuredContent"]["error"]["message"], result["content"][0]["text"]);
++
++        let mut compact = McpServer::new(Automation::new()).with_compact(true);
++        let request = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
++            "name": "tool_call", "arguments": { "name": "no_such_tool", "arguments": {} }
++        } });
++        let reply = compact.handle(&request).unwrap();
++        assert_eq!(reply["result"]["structuredContent"]["error"]["kind"], "unsupported");
++    }
++
++    #[test]
+     fn conventions_panic_is_a_tool_error() {
+         let r = super::guarded_tool(|| panic!("synthetic tool failure")).unwrap();
+         assert_eq!(r["isError"], true);

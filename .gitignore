@@ -12,3 +12,6 @@ plan/
 
 __pycache__/
 *.pyc
+
+# Disposable upstream-first integration checkout (recreate with prepare_upstream.py).
+/.cache/upstream-integration/

@@ -1,0 +1,55 @@
+--- a/crates/automation/tests/it/form_appearances.rs
++++ b/crates/automation/tests/it/form_appearances.rs
+@@ -147,3 +147,52 @@
+     let reopened = tool(&mut a, "doc_open", json!({ "path": out.to_string_lossy() }))["doc"].as_u64().unwrap();
+     assert_eq!(tool(&mut a, "form_regenerate_appearances", json!({ "doc": reopened }))["drawn"], 0);
+ }
++
++#[test]
++fn custom_format_fields_are_not_redrawn_or_given_an_undo_step() {
++    let dir = workdir("custom-format");
++    let path = seeded(&dir);
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
++    tool(&mut a, "form_set_script", json!({ "doc": doc, "field": "alpha", "event": "format", "script": "event.value = 'formatted';" }));
++    let id = pdfcraft_engine::DocId(doc);
++    let before = a.session().get(id).unwrap().bytes.clone();
++    let undo = a.session().get(id).unwrap().can_undo().map(str::to_owned);
++    let result = tool(&mut a, "form_regenerate_appearances", json!({ "doc": doc, "fields": ["alpha"] }));
++    assert_eq!(result["drawn"], 0, "{result}");
++    assert_eq!(result["unsupported"], json!(["alpha"]), "{result}");
++    assert!(std::sync::Arc::ptr_eq(&before, &a.session().get(id).unwrap().bytes));
++    assert_eq!(a.session().get(id).unwrap().can_undo().map(str::to_owned), undo);
++}
++
++#[test]
++fn xfa_regeneration_is_refused_through_preview_direct_batch_and_tool() {
++    let dir = workdir("xfa");
++    let path = dir.join("xfa.pdf");
++    std::fs::write(&path, pdfcraft_xfa::fixtures::shell(&pdfcraft_xfa::fixtures::template(1))).unwrap();
++    let mut a = auto();
++    let doc = tool(&mut a, "doc_open", json!({ "path": path.to_string_lossy() }))["doc"].as_u64().unwrap();
++    let id = pdfcraft_engine::DocId(doc);
++    assert!(a.session().get(id).unwrap().info.xfa.is_some(), "fixture must actually be XFA");
++    let before = a.session().get(id).unwrap().bytes.clone();
++    let undo = a.session().get(id).unwrap().can_undo().map(str::to_owned);
++    let error = a.call("form_regenerate_appearances", &json!({ "doc": doc })).unwrap_err();
++    assert!(error.to_string().contains("XFA"), "{error}");
++    assert!(a.session().preview_field_appearances(id, None).unwrap_err().to_string().contains("XFA"));
++    assert!(std::sync::Arc::ptr_eq(&before, &a.session().get(id).unwrap().bytes));
++    assert_eq!(a.session().get(id).unwrap().can_undo().map(str::to_owned), undo);
++
++    let mut session = Session::new();
++    let bytes = std::sync::Arc::new(std::fs::read(&path).unwrap());
++    let id = session.open("xfa.pdf", None, bytes, None).unwrap();
++    let before = session.get(id).unwrap().bytes.clone();
++    for edit in [
++        Edit::RegenerateFieldAppearances { names: None },
++        Edit::Batch { label: "nested".into(), edits: vec![Edit::RegenerateFieldAppearances { names: None }] },
++    ] {
++        let error = session.apply(id, edit).unwrap_err();
++        assert!(error.to_string().contains("XFA"), "{error}");
++        assert!(std::sync::Arc::ptr_eq(&before, &session.get(id).unwrap().bytes));
++        assert!(session.get(id).unwrap().can_undo().is_none());
++    }
++}

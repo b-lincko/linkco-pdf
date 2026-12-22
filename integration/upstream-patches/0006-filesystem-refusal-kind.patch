@@ -1,0 +1,102 @@
+--- a/crates/automation/src/error.rs
++++ b/crates/automation/src/error.rs
+@@ -7,6 +7,8 @@
+     InvalidArgs(String),
+     /// The tool ran and failed (the message is for the agent to read).
+     Failed(String),
++    /// Session filesystem authority denied the operation.
++    Refused(String),
+ }
+ 
+ impl ToolError {
+@@ -16,6 +18,7 @@
+             Self::UnknownTool(_) => "unsupported",
+             Self::InvalidArgs(_) => "usage",
+             Self::Failed(_) => "failed",
++            Self::Refused(_) => "refused",
+         }
+     }
+ }
+@@ -24,7 +27,7 @@
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+         match self {
+             ToolError::UnknownTool(t) => write!(f, "unknown tool {t:?}"),
+-            ToolError::InvalidArgs(m) | ToolError::Failed(m) => f.write_str(m),
++            ToolError::InvalidArgs(m) | ToolError::Failed(m) | ToolError::Refused(m) => f.write_str(m),
+         }
+     }
+ }
+@@ -52,5 +55,6 @@
+         assert_eq!(ToolError::UnknownTool("x".into()).kind(), "unsupported");
+         assert_eq!(ToolError::InvalidArgs("x".into()).kind(), "usage");
+         assert_eq!(ToolError::Failed("x".into()).kind(), "failed");
++        assert_eq!(ToolError::Refused("x".into()).kind(), "refused");
+     }
+ }
+--- a/crates/automation/src/paths.rs
++++ b/crates/automation/src/paths.rs
+@@ -29,7 +29,7 @@
+     /// without roots.
+     pub(crate) fn check_roots(&self, path: &str, target: &Path, access: file_access::Access) -> Result<()> {
+         match &self.roots {
+-            Some(roots) => roots.check_path(path, target, access).map_err(failed),
++            Some(roots) => roots.check_path(path, target, access).map_err(ToolError::Refused),
+             None => Ok(()),
+         }
+     }
+@@ -37,7 +37,7 @@
+     fn resolve_in_root(&self, path: &str, for_write: bool) -> Result<PathBuf> {
+         let p = Path::new(path);
+         let Some(root) = &self.root else { return Ok(p.to_path_buf()) };
+-        let outside = || failed(format!("{path} is outside the allowed directory {}", root.display()));
++        let outside = || ToolError::Refused(format!("{path} is outside the allowed directory {}", root.display()));
+         let joined = lexical(&root.join(p)).ok_or_else(outside)?;
+         // Followed one name at a time first: nothing outside the root or its own parent folders is
+         // looked up, not even to see whether it exists. What can't be followed inside the root is
+--- a/crates/automation/tests/it/hostile_args.rs
++++ b/crates/automation/tests/it/hostile_args.rs
+@@ -184,7 +184,7 @@
+     match result {
+         Ok(Ok(_)) => Ok(()),
+         // Any ToolError is a good outcome: the agent is told what was wrong.
+-        Ok(Err(ToolError::UnknownTool(_) | ToolError::InvalidArgs(_) | ToolError::Failed(_))) => Ok(()),
++        Ok(Err(_)) => Ok(()),
+         Err(panic) => {
+             let what = panic
+                 .downcast_ref::<&str>()
+--- a/crates/automation/src/mcp.rs
++++ b/crates/automation/src/mcp.rs
+@@ -630,6 +630,33 @@
+     }
+ 
+     #[test]
++    fn filesystem_denials_are_typed_without_misclassifying_missing_files() {
++        let root = tempfile::tempdir().unwrap();
++        let auto = Automation::new().with_root(root.path()).unwrap();
++        let mut server = McpServer::new(auto).with_compact(true);
++        for (name, arguments, expected) in [
++            ("doc_open", json!({ "path": "../outside.pdf" }), "refused"),
++            ("doc_open", json!({ "path": "missing.pdf" }), "failed"),
++            ("tool_call", json!({ "name": "doc_open", "arguments": { "path": "../outside.pdf" } }), "refused"),
++        ] {
++            let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
++            let reply = server.handle(&request).unwrap();
++            let result = &reply["result"];
++            assert_eq!(result["isError"], true, "{result}");
++            assert_eq!(result["structuredContent"]["error"]["kind"], expected, "{result}");
++            assert_eq!(result["structuredContent"]["error"]["message"], result["content"][0]["text"]);
++        }
++        let roots = crate::file_access::AutomationRoots::new(None, Some(root.path())).unwrap();
++        let auto = Automation::new().with_automation_roots(roots);
++        let mut server = McpServer::new(auto);
++        let request = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
++            "name": "doc_open", "arguments": { "path": root.path().join("file.pdf").to_string_lossy() }
++        } });
++        let reply = server.handle(&request).unwrap();
++        assert_eq!(reply["result"]["structuredContent"]["error"]["kind"], "refused");
++    }
++
++    #[test]
+     fn compact_meta_failures_are_typed() {
+         let mut server = McpServer::new(Automation::new()).with_compact(true);
+         for (name, args, expected) in [
